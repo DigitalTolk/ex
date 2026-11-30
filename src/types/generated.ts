@@ -1833,6 +1833,12 @@ export interface CodingProject {
    */
   instructions?: string;
   /**
+   * AgentEmails are the people (by lowercased email) allowed to have the
+   * dev agent work on a CliffHub-linked project; empty means nobody. Not
+   * used for a project ex holds alone.
+   */
+  agentEmails?: string[];
+  /**
    * SystemID links the project to its CliffHub system, the source of truth
    * for everything above: ex keeps this row as a cached copy, refreshed by
    * the project sync. Empty for a project ex has not linked yet.
