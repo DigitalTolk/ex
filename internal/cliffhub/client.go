@@ -284,7 +284,8 @@ func (c *Client) do(ctx context.Context, method, path, actorEmail string, payloa
 		req.Header[k] = v
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-API-Key", c.apiKey)
+	// An API token made in CliffHub (Settings > API tokens, with ex access).
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	if payload != nil && req.Header.Get("Content-Type") == "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

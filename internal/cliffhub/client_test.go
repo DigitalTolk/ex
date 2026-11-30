@@ -64,7 +64,7 @@ func TestListSystems(t *testing.T) {
 			if r.Method != http.MethodGet || r.URL.Path != "/api/ex/systems" {
 				t.Errorf("request = %s %s", r.Method, r.URL.Path)
 			}
-			if r.Header.Get("X-API-Key") != clientTestKey || r.Header.Get("Accept") != "application/json" {
+			if r.Header.Get("Authorization") != "Bearer "+clientTestKey || r.Header.Get("Accept") != "application/json" {
 				t.Errorf("headers = %v", r.Header)
 			}
 			if r.Header.Get("If-None-Match") != "" || r.Header.Get("X-Ex-Actor") != "" || r.Header.Get("Content-Type") != "" {

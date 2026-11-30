@@ -78,7 +78,8 @@ type Config struct {
 	// (USERGROUP_SYNC_INTERVAL, default 30m); admins can also sync at once.
 	UserGroupSyncInterval time.Duration `env:"USERGROUP_SYNC_INTERVAL" envDefault:"30m"`
 	// CliffHubURL turns on projects from CliffHub: its systems become ex's
-	// projects (CLIFFHUB_URL, the API origin). CliffHubAPIKey is its EX_API_KEY.
+	// projects (CLIFFHUB_URL, the API origin). CliffHubAPIKey is an API token
+	// made in CliffHub under Settings > API tokens with "ex" access.
 	// Without a real key (see CliffHubEnabled) the feature stays off and
 	// projects live in ex as before: a missing secret never stops the boot.
 	CliffHubURL    string `env:"CLIFFHUB_URL"`
@@ -413,8 +414,8 @@ func (c *Config) MSGraphEnabled() bool {
 }
 
 // cliffHubKeyMinLen is the shortest CLIFFHUB_API_KEY taken as set. Terraform
-// seeds new SSM parameters with a placeholder ("bar"); CliffHub refuses keys
-// this short too.
+// seeds new SSM parameters with a placeholder ("bar"); a CliffHub API token
+// ("<id>|" and 48 characters) is always longer.
 const cliffHubKeyMinLen = 32
 
 // CliffHubEnabled reports whether projects come from CliffHub: a URL and a
