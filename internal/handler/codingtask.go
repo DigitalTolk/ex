@@ -362,13 +362,11 @@ func (h *CodingTaskHandler) ListProjects(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "forbidden", "coding projects are for workspace members")
 		return
 	}
+	// ListProjects never returns nil on success, so an empty list encodes as [].
 	projects, err := h.tasks.ListProjects(r.Context())
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
-	}
-	if projects == nil {
-		projects = []*model.CodingProject{}
 	}
 	writeJSON(w, http.StatusOK, JSON{"projects": projects})
 }
