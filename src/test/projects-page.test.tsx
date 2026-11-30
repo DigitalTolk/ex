@@ -16,6 +16,9 @@ vi.mock('@/lib/toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/toast')>()),
   showToast,
 }));
+// Only an admin may add a project; each test says who is signed in.
+const mockUser = vi.hoisted(() => ({ current: null as { id: string; systemRole: string } | null }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: mockUser.current }) }));
 
 const NOW = Date.now();
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -51,6 +54,7 @@ function renderPage() {
 beforeEach(() => {
   mockApiFetch.mockReset();
   showToast.mockReset();
+  mockUser.current = { id: 'u-admin', systemRole: 'admin' };
 });
 
 describe('ProjectsPage', () => {
@@ -142,6 +146,34 @@ describe('ProjectsPage', () => {
     expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
     release();
     expect(await screen.findByTestId('detail-route')).toBeInTheDocument();
+  });
+});
+
+describe('ProjectsPage: who may add a project', () => {
+  it('offers no New project button to a member', async () => {
+    mockUser.current = { id: 'u-member', systemRole: 'member' };
+    mockApiFetch.mockImplementation(async (path) => (path === '/api/v1/projects' ? { projects: projects() } : {}));
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('project-create-form')).not.toBeInTheDocument();
+  });
+
+  it('offers no New project button while nobody is signed in', async () => {
+    mockUser.current = null;
+    mockApiFetch.mockResolvedValue({ projects: [] });
+    renderPage();
+    expect(await screen.findByTestId('projects-empty')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+  });
+
+  it('offers an admin the New project button, which opens the create form', async () => {
+    mockApiFetch.mockImplementation(async (path) => (path === '/api/v1/projects' ? { projects: projects() } : {}));
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    expect(screen.getByTestId('project-create-form')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
   });
 });
 

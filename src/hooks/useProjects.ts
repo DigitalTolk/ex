@@ -27,6 +27,9 @@ export interface ProjectDetail {
   project: CodingProject;
   screens: ScreenView[];
   canManage: boolean;
+  // Whether the reader may change the project here: a CliffHub project's
+  // dev access list, else its creator or an admin.
+  canEdit: boolean;
   editURL?: string;
   // The uploaded stylesheet as the agent sees it (never the raw file).
   theme?: ThemeView;

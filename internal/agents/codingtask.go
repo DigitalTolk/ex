@@ -97,6 +97,15 @@ type CodingTaskService struct {
 // (optional; nil keeps them in ex alone).
 func (s *CodingTaskService) SetProjectUpstream(u projectUpstream) { s.upstream = u }
 
+// mayEditProject is the Projects page's edit rule for a task's requester:
+// a CliffHub project's dev access list, else its creator or an admin.
+func (s *CodingTaskService) mayEditProject(requester *model.User, p *model.CodingProject) bool {
+	if s.upstream != nil && s.upstream.Enabled() && p.SystemID != "" {
+		return s.upstream.CheckDevAccess(p, requester) == nil
+	}
+	return projectCallerOf(requester).canManage(p)
+}
+
 // saveUpstream writes a project change through to CliffHub when projects
 // come from there. Best-effort: the cache is updated either way, and the
 // next sync brings it back in line if CliffHub refused.
@@ -344,12 +353,12 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 	switch {
 	case err == nil:
 		// The project's repo list is what every later task defaults to (and
-		// clones on its requester's machine), so only someone who may manage
-		// the project — its creator or an admin, the Projects page rule — can
-		// grow it. Anyone else's extra repos stay on their own task.
+		// clones on its requester's machine), so only someone who may edit
+		// the project (the Projects page rule) can grow it. Anyone else's
+		// extra repos stay on their own task.
 		if len(repos) == 0 {
 			repos = projectTaskRepos(proj, in.BaseBranch)
-		} else if !in.Check && projectCallerOf(requester).canManage(proj) && s.mergeProjectRepos(proj, repos) {
+		} else if !in.Check && s.mayEditProject(requester, proj) && s.mergeProjectRepos(proj, repos) {
 			proj.UpdatedAt = s.now()
 			s.saveUpstream(ctx, requester.ID, proj)
 			if err := s.tasks.UpdateProject(ctx, proj); err != nil {
@@ -357,6 +366,10 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 			}
 		}
 	case errors.Is(err, store.ErrNotFound):
+		// Only an admin adds a project (the Projects page rule), here too.
+		if requester.SystemRole != model.SystemRoleAdmin {
+			return nil, fmt.Errorf("%w: no project %q exists yet and only an admin can add one. Tell the requester to ask an admin to add it (in CliffHub, a system with a project type)", ErrNoDevAccess, name)
+		}
 		if len(repos) == 0 {
 			return nil, fmt.Errorf("%w: %q — ask the requester which GitLab repos (frontend, backend, …) make up it and pass them as repos", ErrProjectUnknown, name)
 		}

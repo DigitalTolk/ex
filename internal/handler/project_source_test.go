@@ -49,6 +49,10 @@ func (u *hProjSrcUpstream) SaveTheme(context.Context, string, *model.CodingProje
 }
 func (u *hProjSrcUpstream) CheckDevAccess(*model.CodingProject, *model.User) error { return u.accessErr }
 
+func (u *hProjSrcUpstream) OnAccessList(context.Context, string, *model.CodingProject) (bool, error) {
+	return u.accessErr == nil, nil
+}
+
 func TestProjectHandler_Source(t *testing.T) {
 	member, guest := model.SystemRoleMember, model.SystemRoleGuest
 
@@ -147,6 +151,7 @@ func TestHtaskCovCreateCheck(t *testing.T) {
 	t.Run("reports the repos and creates nothing", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
+		fx.makeAdmin("u-alice") // only an admin may register a new project
 		up := &hProjSrcUpstream{enabled: true}
 		fx.svc.SetProjectUpstream(up)
 		rec := httptest.NewRecorder()
@@ -168,9 +173,27 @@ func TestHtaskCovCreateCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("a member may not check a new project", func(t *testing.T) {
+		fx := newHtaskCovFixture(t)
+		fx.seedRun(t, "run-1", "u-alice", "")
+		up := &hProjSrcUpstream{enabled: true}
+		fx.svc.SetProjectUpstream(up)
+		rec := httptest.NewRecorder()
+		fx.h.Create(rec, htaskCovReq(http.MethodPost, url, body, "u-alice", "run-1"))
+		resp := rec.Body.String() // htaskCovErrCode drains it
+		if rec.Code != http.StatusForbidden || htaskCovErrCode(t, rec) != "no_dev_access" ||
+			!strings.Contains(resp, "only an admin can add one") {
+			t.Fatalf("member check of a new project = %d %s", rec.Code, resp)
+		}
+		if len(fx.tasks.projects) != 0 || len(up.created) != 0 {
+			t.Fatal("a refused check must create nothing")
+		}
+	})
+
 	t.Run("no dev access is refused with its own code", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
+		fx.makeAdmin("u-alice") // so the access list is what refuses her
 		fx.svc.SetProjectUpstream(&hProjSrcUpstream{enabled: true,
 			accessErr: fmt.Errorf("%w: Alice is not on the list, ask the owner", agents.ErrNoDevAccess)})
 		rec := httptest.NewRecorder()

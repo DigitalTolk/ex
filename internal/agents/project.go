@@ -23,10 +23,11 @@ import (
 // from — app link, description, design notes, links and labelled
 // screenshots of real pages.
 //
-// Permissions: every member reads and maintains references (screens, notes,
-// links, description) — freshness depends on many hands, and screenshots are
-// low risk. Renaming, deleting and editing repos drive coding tasks and MRs,
-// so they stay with the project's creator and admins. Guests see nothing.
+// Permissions: every member reads every project; guests see nothing. Only an
+// admin adds one. Editing (details, screens, theme) belongs to the people a
+// CliffHub project lists on its dev access list, the same list that decides
+// who may have the dev agent work on it; a project only ex holds is edited
+// by its creator and admins, who alone may delete it.
 type ProjectService struct {
 	store       projectStore
 	attachments projectAttachments
@@ -49,6 +50,9 @@ type projectUpstream interface {
 	DeleteScreenUpstream(ctx context.Context, actorID string, p *model.CodingProject, sc *model.ProjectScreen) error
 	SaveTheme(ctx context.Context, actorID string, p *model.CodingProject, css, filename string) error
 	CheckDevAccess(p *model.CodingProject, u *model.User) error
+	// OnAccessList reports whether the user is on a linked project's dev
+	// access list.
+	OnAccessList(ctx context.Context, userID string, p *model.CodingProject) (bool, error)
 }
 
 type projectStore interface {
@@ -160,6 +164,38 @@ func (c ProjectCaller) canManage(p *model.CodingProject) bool {
 	return c.Role == model.SystemRoleAdmin || (p.CreatedBy != "" && p.CreatedBy == c.ID)
 }
 
+// canEdit reports whether the caller may change a project: for a CliffHub
+// project, being on its dev access list (admins included only if listed);
+// for a project only ex holds, being its creator or an admin.
+func (s *ProjectService) canEdit(ctx context.Context, caller ProjectCaller, p *model.CodingProject) (bool, error) {
+	if s.upstreamOn() && p.SystemID != "" {
+		return s.upstream.OnAccessList(ctx, caller.ID, p)
+	}
+	return caller.canManage(p), nil
+}
+
+// editable loads a project the caller may change, or says why not.
+func (s *ProjectService) editable(ctx context.Context, caller ProjectCaller, key string) (*model.CodingProject, error) {
+	if err := caller.member(); err != nil {
+		return nil, err
+	}
+	p, err := s.store.GetProject(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	ok, err := s.canEdit(ctx, caller, p)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		return p, nil
+	}
+	if s.upstreamOn() && p.SystemID != "" {
+		return nil, apperr.Forbidden("you're not on this project's access list, so it's read-only for you: ask whoever manages the project to add you")
+	}
+	return nil, apperr.Forbidden("only the project's creator or an admin can edit it")
+}
+
 // ProjectSummary is one row of the Projects list.
 type ProjectSummary struct {
 	*model.CodingProject
@@ -184,6 +220,8 @@ type ProjectDetail struct {
 	Project   *model.CodingProject `json:"project"`
 	Screens   []*ScreenView        `json:"screens"`
 	CanManage bool                 `json:"canManage"`
+	// CanEdit: the caller may change the project here (canEdit).
+	CanEdit bool `json:"canEdit"`
 	// EditURL opens the project in CliffHub ("" when it lives in ex alone).
 	EditURL string `json:"editURL,omitempty"`
 	// Theme is the uploaded stylesheet as the agent sees it (never the raw
@@ -262,7 +300,11 @@ func (s *ProjectService) Get(ctx context.Context, caller ProjectCaller, key stri
 		}
 		views = append(views, v)
 	}
-	detail := &ProjectDetail{Project: p, Screens: views, CanManage: caller.canManage(p), EditURL: s.editURL(p)}
+	canEdit, err := s.canEdit(ctx, caller, p)
+	if err != nil {
+		return nil, err
+	}
+	detail := &ProjectDetail{Project: p, Screens: views, CanManage: caller.canManage(p), CanEdit: canEdit, EditURL: s.editURL(p)}
 	theme, err := s.store.GetProjectTheme(ctx, key)
 	switch {
 	case err == nil:
@@ -323,6 +365,9 @@ func (s *ProjectService) Create(ctx context.Context, caller ProjectCaller, in Pr
 	if err := caller.member(); err != nil {
 		return nil, err
 	}
+	if caller.Role != model.SystemRoleAdmin {
+		return nil, apperr.Forbidden("only an admin can add a project")
+	}
 	if in.Name == nil {
 		return nil, fmt.Errorf("project: name required: %w", service.ErrValidation)
 	}
@@ -356,21 +401,14 @@ func (s *ProjectService) Create(ctx context.Context, caller ProjectCaller, in Pr
 	return p, nil
 }
 
-// Update patches a project. Name and repos need manage rights; references
-// (app link, description, notes, links) any member may maintain.
+// Update patches a project (editable: see canEdit).
 func (s *ProjectService) Update(ctx context.Context, caller ProjectCaller, key string, in ProjectInput) (*model.CodingProject, error) {
-	if err := caller.member(); err != nil {
-		return nil, err
-	}
-	p, err := s.store.GetProject(ctx, key)
+	p, err := s.editable(ctx, caller, key)
 	if err != nil {
 		return nil, err
 	}
-	if (in.Name != nil || in.Repos != nil) && !caller.canManage(p) {
-		return nil, apperr.Forbidden("only the project's creator or an admin can rename it or change its repos")
-	}
 	before := *p
-	if err := applyProjectInput(p, in, caller.canManage(p)); err != nil {
+	if err := applyProjectInput(p, in, true); err != nil {
 		return nil, err
 	}
 	// A linked project's name, repos, links and notes are CliffHub's: they
@@ -603,10 +641,7 @@ type ScreenInput struct {
 // caller uploaded through the normal upload flow; the screen takes a
 // reference on it so it outlives the upload's draft state.
 func (s *ProjectService) AddScreen(ctx context.Context, caller ProjectCaller, key string, in ScreenInput) (*model.ProjectScreen, error) {
-	if err := caller.member(); err != nil {
-		return nil, err
-	}
-	p, err := s.store.GetProject(ctx, key)
+	p, err := s.editable(ctx, caller, key)
 	if err != nil {
 		return nil, err
 	}
@@ -645,17 +680,14 @@ func (s *ProjectService) AddScreen(ctx context.Context, caller ProjectCaller, ke
 	return sc, nil
 }
 
-// UpdateScreen edits a screen's labels or replaces its image (any member).
+// UpdateScreen edits a screen's labels or replaces its image (editable).
 // A new image counts as a fresh screenshot: the freshness date moves.
 func (s *ProjectService) UpdateScreen(ctx context.Context, caller ProjectCaller, key, id string, in ScreenInput) (*model.ProjectScreen, error) {
-	if err := caller.member(); err != nil {
-		return nil, err
-	}
-	sc, err := s.store.GetScreen(ctx, key, id)
+	p, err := s.editable(ctx, caller, key)
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.store.GetProject(ctx, key)
+	sc, err := s.store.GetScreen(ctx, key, id)
 	if err != nil {
 		return nil, err
 	}
@@ -691,9 +723,10 @@ func (s *ProjectService) UpdateScreen(ctx context.Context, caller ProjectCaller,
 	return sc, nil
 }
 
-// DeleteScreen removes a screen and releases its image (any member).
+// DeleteScreen removes a screen and releases its image (editable).
 func (s *ProjectService) DeleteScreen(ctx context.Context, caller ProjectCaller, key, id string) error {
-	if err := caller.member(); err != nil {
+	p, err := s.editable(ctx, caller, key)
+	if err != nil {
 		return err
 	}
 	sc, err := s.store.GetScreen(ctx, key, id)
@@ -701,10 +734,6 @@ func (s *ProjectService) DeleteScreen(ctx context.Context, caller ProjectCaller,
 		return err
 	}
 	if s.upstreamOn() {
-		p, err := s.store.GetProject(ctx, key)
-		if err != nil {
-			return err
-		}
 		if err := s.upstream.DeleteScreenUpstream(ctx, caller.ID, p, sc); err != nil {
 			return err
 		}

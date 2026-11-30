@@ -32,6 +32,15 @@ func upsTaskFixture(t *testing.T) (*taskFixture, *upsFakeUpstream) {
 	return fx, up
 }
 
+// upsAdminTaskFixture is upsTaskFixture with alice an admin, so her task may
+// register a project that doesn't exist yet.
+func upsAdminTaskFixture(t *testing.T) (*taskFixture, *upsFakeUpstream) {
+	t.Helper()
+	fx, up := upsTaskFixture(t)
+	fx.makeAdmin("u-alice")
+	return fx, up
+}
+
 // upsNothingCreated asserts a call left no project, channel, post or run.
 func upsNothingCreated(t *testing.T, fx *taskFixture, key string) {
 	t.Helper()
@@ -47,7 +56,7 @@ func TestUps_TaskCheckDryRunCreatesNothing(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("new project: reports the repos, registers nothing", func(t *testing.T) {
-		fx, up := upsTaskFixture(t)
+		fx, up := upsAdminTaskFixture(t)
 		res, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{
 			Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g", BaseBranch: "develop", Check: true,
 		})
@@ -92,7 +101,7 @@ func TestUps_TaskCheckDryRunCreatesNothing(t *testing.T) {
 	})
 
 	t.Run("an active task still blocks a check", func(t *testing.T) {
-		fx, _ := upsTaskFixture(t)
+		fx, _ := upsAdminTaskFixture(t)
 		if _, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g"}); err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +111,7 @@ func TestUps_TaskCheckDryRunCreatesNothing(t *testing.T) {
 	})
 
 	t.Run("a check refuses without dev access", func(t *testing.T) {
-		fx, up := upsTaskFixture(t)
+		fx, up := upsAdminTaskFixture(t)
 		up.denied["booking-portal/u-alice"] = true
 		if _, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g", Check: true}); !errors.Is(err, ErrNoDevAccess) {
 			t.Fatalf("want ErrNoDevAccess, got %v", err)
@@ -115,7 +124,7 @@ func TestUps_TaskCreateRegistersProjectUpstream(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("a new project is registered in CliffHub before anything else", func(t *testing.T) {
-		fx, up := upsTaskFixture(t)
+		fx, up := upsAdminTaskFixture(t)
 		res, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g"})
 		if err != nil {
 			t.Fatal(err)
@@ -130,7 +139,7 @@ func TestUps_TaskCreateRegistersProjectUpstream(t *testing.T) {
 	})
 
 	t.Run("a CliffHub refusal changes nothing", func(t *testing.T) {
-		fx, up := upsTaskFixture(t)
+		fx, up := upsAdminTaskFixture(t)
 		up.createErr = errUpsUpstream
 		_, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g"})
 		if !errors.Is(err, errUpsUpstream) || !strings.Contains(err.Error(), `register project "Booking Portal" in CliffHub`) {
@@ -140,7 +149,7 @@ func TestUps_TaskCreateRegistersProjectUpstream(t *testing.T) {
 	})
 
 	t.Run("a disabled upstream is never asked to register", func(t *testing.T) {
-		fx, up := upsTaskFixture(t)
+		fx, up := upsAdminTaskFixture(t)
 		up.enabled = false
 		if _, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), CreateTaskInput{Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g"}); err != nil {
 			t.Fatal(err)
@@ -254,5 +263,75 @@ func TestUps_TaskListProjectsSkipsArchived(t *testing.T) {
 	fx.svc.tasks = &upsTaskStore{fakeTaskStore: fx.tasks, listErr: boom}
 	if _, err := fx.svc.ListProjects(ctx); !errors.Is(err, boom) {
 		t.Fatalf("a listing failure must surface, got %v", err)
+	}
+}
+
+// Only an admin adds a project, from a dev task too: anyone else's task for a
+// project that doesn't exist yet is refused before the repos are asked for,
+// in a check as in a real create, and nothing reaches CliffHub.
+func TestUps_TaskNewProjectNeedsAnAdmin(t *testing.T) {
+	ctx := context.Background()
+	asks := map[string]CreateTaskInput{
+		"with repos":    {Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g"},
+		"without repos": {Project: "Booking Portal", Title: "T", Goal: "g"},
+		"a check":       {Project: "Booking Portal", Repos: bookingRepos, Title: "T", Goal: "g", Check: true},
+	}
+	for name, in := range asks {
+		t.Run(name, func(t *testing.T) {
+			fx, up := upsTaskFixture(t)
+			_, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), in)
+			if !errors.Is(err, ErrNoDevAccess) || !strings.Contains(err.Error(), `no project "Booking Portal" exists yet and only an admin can add one`) {
+				t.Fatalf("a member's task for a new project must be refused, got %v", err)
+			}
+			if len(up.calls) != 0 || len(up.checked) != 0 {
+				t.Fatalf("a refused task must not reach CliffHub: calls %v, checked %v", up.calls, up.checked)
+			}
+			upsNothingCreated(t, fx, "booking-portal")
+		})
+	}
+
+	t.Run("without CliffHub too", func(t *testing.T) {
+		fx := newTaskFixture(t)
+		if _, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), asks["with repos"]); !errors.Is(err, ErrNoDevAccess) {
+			t.Fatalf("want ErrNoDevAccess, got %v", err)
+		}
+		upsNothingCreated(t, fx, "booking-portal")
+	})
+
+	t.Run("an existing project still takes a member's task", func(t *testing.T) {
+		fx, _ := upsTaskFixture(t)
+		_ = fx.tasks.CreateProject(ctx, &model.CodingProject{Key: "booking-portal", Name: "Booking Portal",
+			Repos: []model.ProjectRepo{{Path: "dt/booking-portal-api", Role: model.RepoRoleBackend}}})
+		res, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), asks["without repos"])
+		if err != nil || res.Task == nil || res.ProjectCreated {
+			t.Fatalf("a member's task on a known project must go ahead: %+v, %v", res, err)
+		}
+	})
+}
+
+// A linked project's repo list grows only from a task whose requester is on
+// its dev access list (the Projects page edit rule); being its creator or an
+// admin does not count.
+func TestUps_TaskLinkedProjectGrowsOnlyFromTheAccessList(t *testing.T) {
+	ctx := context.Background()
+	fx, up := upsAdminTaskFixture(t)
+	_ = fx.tasks.CreateProject(ctx, &model.CodingProject{Key: "portal", Name: "Portal", CreatedBy: "u-alice", SystemID: "sys-portal",
+		Repos: []model.ProjectRepo{{Path: "dt/portal-api", Role: model.RepoRoleBackend}}})
+	up.denied["portal/u-alice"] = true
+	extra := CreateTaskInput{Project: "Portal", Repos: []RepoInput{{Path: "dt/portal-web", Role: model.RepoRoleFrontend}}, Title: "T", Goal: "g"}
+
+	if _, err := fx.svc.Create(ctx, fx.intakeRun(t, testDevID, "ask1"), extra); !errors.Is(err, ErrNoDevAccess) {
+		t.Fatalf("an admin off the access list must be refused, got %v", err)
+	}
+	if p, _ := fx.tasks.GetProject(ctx, "portal"); len(p.Repos) != 1 || up.callCount("save:u-alice") != 0 {
+		t.Fatalf("someone off the access list must not grow the project: %+v (calls %v)", p.Repos, up.calls)
+	}
+
+	// Bob (a plain member, not the creator) is on the list: his repos land.
+	if _, err := fx.svc.Create(ctx, fx.intakeRunAs(t, testDevID, "ask2", "u-bob"), extra); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := fx.tasks.GetProject(ctx, "portal"); len(p.Repos) != 2 || up.callCount("save:u-bob") != 1 {
+		t.Fatalf("someone on the access list grows the project: %+v (calls %v)", p.Repos, up.calls)
 	}
 }

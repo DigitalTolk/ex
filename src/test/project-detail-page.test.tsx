@@ -17,16 +17,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 const showToast = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/toast', () => ({ showToast }));
 vi.mock('@/components/projects/ScreensTab', () => ({
-  ScreensTab: ({ projectKey, screens }: { projectKey: string; screens: unknown[] }) => (
-    <div data-testid="screens-tab">
+  ScreensTab: ({ projectKey, screens, readOnly }: { projectKey: string; screens: unknown[]; readOnly?: boolean }) => (
+    <div data-testid="screens-tab" data-read-only={String(readOnly)}>
       {projectKey}:{screens.length}
     </div>
   ),
 }));
 
-function detail(over: Partial<ProjectDetail['project']> = {}, canManage = true): ProjectDetail {
+function detail(over: Partial<ProjectDetail['project']> = {}, canManage = true, canEdit = true): ProjectDetail {
   return {
     canManage,
+    canEdit,
     screens: [],
     project: {
       key: 'acme', name: 'Acme', repos: [{ path: 'grp/web', role: 'frontend' }], createdBy: 'u-1',
@@ -85,6 +86,8 @@ describe('ProjectDetailPage', () => {
     renderPage();
     expect(screen.getByTestId('project-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('screens-tab')).toHaveTextContent('acme:0');
+    expect(screen.getByTestId('screens-tab')).toHaveAttribute('data-read-only', 'false');
+    expect(screen.queryByTestId('project-read-only')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Acme' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Screens/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('link', { name: /Open app/ })).not.toBeInTheDocument();
@@ -131,6 +134,9 @@ describe('ProjectDetailPage', () => {
     renderPage();
     await screen.findByTestId('screens-tab');
     expect(screen.queryByTestId('project-delete')).not.toBeInTheDocument();
+    // Editing is a separate right: a member who may edit sees no read-only notice.
+    expect(screen.queryByTestId('project-read-only')).not.toBeInTheDocument();
+    expect(screen.getByTestId('screens-tab')).toHaveAttribute('data-read-only', 'false');
   });
 
   it('edits design notes starting from the template', async () => {
@@ -225,14 +231,24 @@ describe('ProjectDetailPage', () => {
     expect(showToast).toHaveBeenCalledWith('Repos saved', 'success');
   });
 
-  it('shows repos read-only to members, including none', async () => {
+  it('edits repos for a member who may edit but not manage', async () => {
     current = detail({}, false);
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Repos' }));
+    fireEvent.change(screen.getByLabelText('Repo 1 role'), { target: { value: 'mobile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches).toEqual([{ repos: [{ path: 'grp/web', role: 'mobile' }] }]));
+  });
+
+  it('shows repos read-only to readers without edit rights, including none', async () => {
+    current = detail({}, false, false);
     const { unmount } = renderPage();
     fireEvent.click(await screen.findByRole('tab', { name: 'Repos' }));
     expect(screen.getByText('grp/web')).toBeInTheDocument();
+    expect(screen.getByText(/Only the project.s creator or an admin can change them/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add repo' })).not.toBeInTheDocument();
     unmount();
-    current = detail({ repos: undefined as unknown as [] }, false);
+    current = detail({ repos: undefined as unknown as [] }, false, false);
     renderPage();
     fireEvent.click(await screen.findByRole('tab', { name: 'Repos' }));
     expect(screen.getByText(/No repos yet/)).toBeInTheDocument();

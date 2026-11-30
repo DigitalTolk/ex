@@ -393,6 +393,12 @@ func (fx *taskFixture) intakeRun(t *testing.T, agentID, msgID string) *model.Run
 	return fx.intakeRunAs(t, agentID, msgID, "u-alice")
 }
 
+// makeAdmin gives a user the admin role: only an admin's task may register a
+// project that doesn't exist yet.
+func (fx *taskFixture) makeAdmin(id string) {
+	fx.users.users[id].SystemRole = model.SystemRoleAdmin
+}
+
 // intakeRunAs starts an intake run invoked by invokerID (the requester).
 func (fx *taskFixture) intakeRunAs(t *testing.T, agentID, msgID, invokerID string) *model.Run {
 	t.Helper()
@@ -582,6 +588,7 @@ func TestOrchestrator_ProjectsIndexInBundle(t *testing.T) {
 // MR. The requester can also end a task by hand from the card.
 func TestCodingTaskService_SupersedeShippedTaskAndClose(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	repos := []RepoInput{{Path: "dt/portal-api", Role: "backend"}}
 	first, err := fx.svc.Create(ctx, fx.intakeRun(t, testGGID, "ask-s1"), CreateTaskInput{Project: "Portal", Repos: repos, Title: "First &amp; foremost", Goal: "g &lt; h"})
@@ -644,6 +651,7 @@ func TestCodingTaskService_SupersedeShippedTaskAndClose(t *testing.T) {
 
 func TestCodingTaskService_CreateFlowAndGates(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	intake := fx.intakeRun(t, testDevID, "ask1")
 
@@ -843,6 +851,7 @@ func TestCodingTaskService_CreateFlowAndGates(t *testing.T) {
 // other's tasks, and never block each other — the 2026-09-21 rule.
 func TestCodingTaskService_ChannelPerRequester(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	alice, _ := fx.users.GetUser(ctx, "u-alice")
 	bob, _ := fx.users.GetUser(ctx, "u-bob")
@@ -891,6 +900,7 @@ func TestCodingTaskService_ChannelPerRequester(t *testing.T) {
 // creator (renamed to the new scheme); everyone else gets their own.
 func TestCodingTaskService_LegacySharedChannel(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	alice, _ := fx.users.GetUser(ctx, "u-alice")
 	legacyID := legacyProjectChannelID("cliffhub")
@@ -934,6 +944,7 @@ func TestCodingTaskService_LegacySharedChannel(t *testing.T) {
 	// skipped, channel still serves.
 	fx2 := newTaskFixture(t)
 	fx2.chans.channels[legacyID] = &model.Channel{ID: legacyID, Name: "cliffhub", Slug: "cliffhub", CreatedBy: "u-alice"}
+	fx2.makeAdmin("u-alice")
 	fx2.chans.members[legacyID] = map[string]bool{"u-alice": true}
 	taken := "cliffhub-" + requesterHandle(alice)
 	fx2.chans.channels["human"] = &model.Channel{ID: "human", Name: taken, Slug: taken}
@@ -967,6 +978,7 @@ func TestRequesterHandle(t *testing.T) {
 
 func TestCodingTaskService_KnownProjectAndChannelFallback(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	// A human channel already owns ~cliffhub-<alice>: the requester's project
 	// channel falls back to a hash-suffixed name, keyed by the derived ID
@@ -1118,6 +1130,7 @@ func TestCodingTask_LegacyRowsNormalizeAndSignOffRetries(t *testing.T) {
 // refusing someone's work because a cosmetic rename didn't take.
 func TestCodingTaskService_LegacyChannelRenameFailureKeepsWorking(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her first task registers the project
 	ctx := context.Background()
 	legacyID := legacyProjectChannelID("cliffhub")
 	fx.chans.channels[legacyID] = &model.Channel{

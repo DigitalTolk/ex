@@ -992,6 +992,16 @@ func agentEmailsOf(sys cliffhub.System) []string {
 // list of people allowed to use dev agents.
 var ErrNoDevAccess = errors.New("no dev agent access, do not retry")
 
+// OnAccessList reports whether userID is on a linked project's dev access
+// list: the people who may have the dev agent work on it, and edit it.
+func (s *CliffHubProjects) OnAccessList(ctx context.Context, userID string, p *model.CodingProject) (bool, error) {
+	u, err := s.users.GetUser(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return s.CheckDevAccess(p, u) == nil, nil
+}
+
 // CheckDevAccess refuses when u may not have dev agents work on the project:
 // a project linked to CliffHub lists who may (empty: nobody); one ex holds
 // alone has no list and is open as before.

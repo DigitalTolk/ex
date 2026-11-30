@@ -86,8 +86,9 @@ export default function ProjectDetailPage() {
           </button>
         ))}
       </div>
+      {!data.canEdit && <ReadOnlyNotice detail={data} />}
       <div role="tabpanel" id={`project-panel-${tab}`} aria-labelledby={`project-tab-${tab}`}>
-        {tab === 'screens' && <ScreensTab projectKey={project.key} screens={data.screens} />}
+        {tab === 'screens' && <ScreensTab projectKey={project.key} screens={data.screens} readOnly={!data.canEdit} />}
         {tab === 'notes' && <NotesTab detail={data} />}
         {tab === 'overview' && <OverviewTab detail={data} />}
         {tab === 'repos' && <ReposTab detail={data} />}
@@ -186,7 +187,22 @@ function ManagedInCliffHub({ href, what }: { href: string; what: string }) {
   );
 }
 
-// ReadOnlyField is one CliffHub-owned value, shown as text.
+// ReadOnlyNotice says why a project can't be changed by this reader: a
+// CliffHub project is edited by the people on its access list, a project
+// only ex holds by its creator and admins.
+function ReadOnlyNotice({ detail }: { detail: ProjectDetail }) {
+  const editHref = externalHref(detail.editURL);
+  return (
+    <p className="mb-4 rounded-xl border border-border/60 bg-card px-4 py-3 text-sm text-muted-foreground" data-testid="project-read-only">
+      {editHref
+        ? "You're not on this project's access list, so it's read-only for you. Ask whoever manages the project to add you."
+        : "Only the project's creator or an admin can change this project, so it's read-only for you."}
+    </p>
+  );
+}
+
+// ReadOnlyField is one value shown as text: CliffHub-owned, or not the
+// reader's to change.
 function ReadOnlyField({ label, value, mono }: { label: string; value?: string; mono?: boolean }) {
   return (
     <div>
@@ -200,11 +216,11 @@ function ReadOnlyField({ label, value, mono }: { label: string; value?: string; 
 
 function NotesTab({ detail }: { detail: ProjectDetail }) {
   const editHref = externalHref(detail.editURL);
-  if (editHref) {
+  if (editHref || !detail.canEdit) {
     const { project } = detail;
     return (
       <div className="space-y-4">
-        <ManagedInCliffHub href={editHref} what="Design notes and the UI library" />
+        {editHref && <ManagedInCliffHub href={editHref} what="Design notes and the UI library" />}
         <ThemeCard detail={detail} />
         <ReadOnlyField label="UI library" value={project.uiLibrary} />
         <ReadOnlyField label="Design notes" value={project.designNotes} mono />
@@ -249,12 +265,12 @@ function EditableNotesTab({ detail }: { detail: ProjectDetail }) {
 
 function OverviewTab({ detail }: { detail: ProjectDetail }) {
   const editHref = externalHref(detail.editURL);
-  if (editHref) {
+  if (editHref || !detail.canEdit) {
     const { project } = detail;
     const links = project.links ?? [];
     return (
       <div className="max-w-2xl space-y-4">
-        <ManagedInCliffHub href={editHref} what="A project's name, app link, description, links and instructions" />
+        {editHref && <ManagedInCliffHub href={editHref} what="A project's name, app link, description, links and instructions" />}
         <ReadOnlyField label="Product name" value={project.name} />
         <ReadOnlyField label="App link" value={project.appURL} />
         <ReadOnlyField label="What it is and who uses it" value={project.description} />
@@ -391,13 +407,13 @@ function EditableOverviewTab({ detail }: { detail: ProjectDetail }) {
 const ROLES: ProjectRepo['role'][] = ['frontend', 'backend', 'mobile', 'infra', 'other'];
 
 function ReposTab({ detail }: { detail: ProjectDetail }) {
-  const { project, canManage } = detail;
+  const { project, canEdit } = detail;
   const update = useUpdateProject(project.key);
   const [repos, setRepos] = useState<ProjectRepo[]>(project.repos ?? []);
   const dirty = JSON.stringify(repos) !== JSON.stringify(project.repos ?? []);
   const editHref = externalHref(detail.editURL);
 
-  if (!canManage || editHref) {
+  if (!canEdit || editHref) {
     return (
       <div className="space-y-2">
         {editHref ? (

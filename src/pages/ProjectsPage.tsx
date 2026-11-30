@@ -6,6 +6,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/context/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   useCreateProject,
@@ -29,6 +30,8 @@ export default function ProjectsPage() {
   const { data: projects, isLoading } = useProjects();
   const { data: source } = useProjectSource();
   const [creating, setCreating] = useState(false);
+  // Only an admin adds a project (the server refuses anyone else too).
+  const isAdmin = useAuth().user?.systemRole === 'admin';
   const all = projects ?? [];
 
   return (
@@ -36,6 +39,7 @@ export default function ProjectsPage() {
       title="Projects"
       description="Your products and what they look like. The design agent copies these screenshots and notes so mockups match the real app — pick a project in chat with /."
       actions={
+        isAdmin &&
         !creating && (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" />

@@ -32,6 +32,8 @@ type upsFakeUpstream struct {
 	screenID string
 	// denied holds "projectKey/userID" pairs refused dev access.
 	denied map[string]bool
+	// listErr fails OnAccessList (a failed user lookup).
+	listErr error
 
 	calls      []string
 	created    []model.CodingProject
@@ -152,6 +154,15 @@ func (u *upsFakeUpstream) CheckDevAccess(p *model.CodingProject, usr *model.User
 		return fmt.Errorf("%w: you are not on the access list for %s", ErrNoDevAccess, p.Name)
 	}
 	return nil
+}
+
+func (u *upsFakeUpstream) OnAccessList(_ context.Context, userID string, p *model.CodingProject) (bool, error) {
+	if u.listErr != nil {
+		return false, u.listErr
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return !u.denied[p.Key+"/"+userID], nil
 }
 
 // upsGetFailStore fails project reads with a real store error (not "not
@@ -307,11 +318,11 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 
 	t.Run("registers in CliffHub, then caches the linked project", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
-		p, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Booking Portal"), Instructions: sp("  run make dev  ")})
+		p, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Booking Portal"), Instructions: sp("  run make dev  ")})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if up.callCount("create:u-alice") != 1 || len(up.created) != 1 || up.created[0].Key != "booking-portal" || up.created[0].Instructions != "run make dev" {
+		if up.callCount("create:u-admin") != 1 || len(up.created) != 1 || up.created[0].Key != "booking-portal" || up.created[0].Instructions != "run make dev" {
 			t.Fatalf("CliffHub must receive the new project as the caller: calls=%v created=%+v", up.calls, up.created)
 		}
 		stored, _ := f.store.GetProject(ctx, "booking-portal")
@@ -320,13 +331,23 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 		}
 	})
 
+	t.Run("a member is refused before CliffHub sees it", func(t *testing.T) {
+		f, up := upsProjectFixture(t)
+		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, service.ErrForbidden) {
+			t.Fatalf("member create: want forbidden, got %v", err)
+		}
+		if len(up.calls) != 0 || len(f.store.projects) != 0 || len(f.pub.events) != 0 {
+			t.Fatalf("a refused create must change nothing: calls %v", up.calls)
+		}
+	})
+
 	t.Run("a taken key is refused before CliffHub sees it", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		f.upsLinked("acme", "Acme")
-		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("ACME")}); !errors.Is(err, service.ErrAlreadyExists) {
+		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("ACME")}); !errors.Is(err, service.ErrAlreadyExists) {
 			t.Fatalf("want already exists, got %v", err)
 		}
-		if up.callCount("create:u-alice") != 0 {
+		if up.callCount("create:u-admin") != 0 {
 			t.Fatal("CliffHub must not get a system it would orphan")
 		}
 	})
@@ -335,10 +356,10 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		boom := errors.New("dynamo throttled")
 		f.svc.store = &upsGetFailStore{memProjectStore: f.store, getErr: boom}
-		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, boom) {
+		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, boom) {
 			t.Fatalf("want the read failure surfaced, got %v", err)
 		}
-		if up.callCount("create:u-alice") != 0 || len(f.store.projects) != 0 {
+		if up.callCount("create:u-admin") != 0 || len(f.store.projects) != 0 {
 			t.Fatal("nothing may be created when the key check fails")
 		}
 	})
@@ -346,7 +367,7 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 	t.Run("a CliffHub refusal creates nothing", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		up.createErr = errUpsUpstream
-		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, errUpsUpstream) {
+		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, errUpsUpstream) {
 			t.Fatalf("want the CliffHub refusal surfaced, got %v", err)
 		}
 		if len(f.store.projects) != 0 || len(f.pub.events) != 0 {
@@ -357,7 +378,7 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 	t.Run("a disabled upstream is never asked", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		up.enabled = false
-		p, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")})
+		p, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")})
 		if err != nil || p.SystemID != "" || len(up.calls) != 0 {
 			t.Fatalf("create = %+v, %v; calls %v", p, err, up.calls)
 		}
@@ -366,7 +387,7 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 	t.Run("instructions are capped", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		long := strings.Repeat("i", model.ProjectInstructionsMaxLen+1)
-		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh"), Instructions: &long}); !errors.Is(err, service.ErrValidation) {
+		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh"), Instructions: &long}); !errors.Is(err, service.ErrValidation) {
 			t.Fatalf("over-long instructions: want validation, got %v", err)
 		}
 		if len(up.calls) != 0 {
@@ -747,7 +768,7 @@ func TestUps_ScreenDeleteWritesThrough(t *testing.T) {
 func TestUps_DesignLayerTeamInstructions(t *testing.T) {
 	ctx := context.Background()
 	f := newProjectFixture(t)
-	if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Acme"), Instructions: sp("Use the seed data.\nRun make dev.")}); err != nil {
+	if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Acme"), Instructions: sp("Use the seed data.\nRun make dev.")}); err != nil {
 		t.Fatal(err)
 	}
 	f.mustCreate(t, "Plain")

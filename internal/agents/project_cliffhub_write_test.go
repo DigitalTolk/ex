@@ -325,6 +325,27 @@ func TestCliffHub_UpstreamError(t *testing.T) {
 	}
 }
 
+// OnAccessList answers for a user ID (the Projects page edit rule): the
+// same list CheckDevAccess reads, after looking the user up.
+func TestCliffHub_OnAccessList(t *testing.T) {
+	f := newChpFixture(t)
+	ctx := context.Background()
+	linked := &model.CodingProject{SystemID: "sys-1", AgentEmails: []string{"alice@example.com"}}
+
+	if ok, err := f.s.OnAccessList(ctx, "u-alice", linked); err != nil || !ok {
+		t.Fatalf("alice is listed: %v, %v", ok, err)
+	}
+	if ok, err := f.s.OnAccessList(ctx, "u-bob", linked); err != nil || ok {
+		t.Fatalf("bob is not listed: %v, %v", ok, err)
+	}
+	if ok, err := f.s.OnAccessList(ctx, "u-noemail", linked); err != nil || ok {
+		t.Fatalf("someone without an email is never listed: %v, %v", ok, err)
+	}
+	if ok, err := f.s.OnAccessList(ctx, "u-ghost", linked); !errors.Is(err, store.ErrNotFound) || ok {
+		t.Fatalf("a failed user lookup must surface, got %v, %v", ok, err)
+	}
+}
+
 func TestCliffHub_CheckDevAccess(t *testing.T) {
 	f := newChpFixture(t)
 	alice := &model.User{DisplayName: "Alice", Email: "Alice@example.com"}
