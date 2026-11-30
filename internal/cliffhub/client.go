@@ -140,6 +140,10 @@ func (e *Error) Error() string {
 // ErrNotConfigured is returned by every call of a client with no base URL.
 var ErrNotConfigured = errors.New("cliffhub: not configured")
 
+// marshalJSON is a test seam (COVERAGE.md): a SystemInput always encodes, so
+// write's encode error arm is reachable only by fault injection.
+var marshalJSON = json.Marshal
+
 // maxBody caps what is read from CliffHub: a system list is small.
 const maxBody = 8 << 20
 
@@ -251,7 +255,7 @@ func (c *Client) screenWrite(ctx context.Context, method, path, actorEmail strin
 }
 
 func (c *Client) write(ctx context.Context, method, path, actorEmail string, in SystemInput) (*System, error) {
-	payload, err := json.Marshal(in)
+	payload, err := marshalJSON(in)
 	if err != nil {
 		return nil, fmt.Errorf("cliffhub: encode system: %w", err)
 	}

@@ -2,6 +2,8 @@ package agents
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -453,7 +455,10 @@ func (s *CliffHubProjects) syncScreens(ctx context.Context, p *model.CodingProje
 	for _, sc := range local {
 		byID[sc.ID] = sc
 	}
-	changed := false
+	changed, err := s.settlePushedScreens(ctx, p, sys, byID)
+	if err != nil {
+		return changed, err
+	}
 	for _, rs := range sys.Screens {
 		ls := byID[rs.ID]
 		delete(byID, rs.ID)
@@ -527,6 +532,12 @@ func (s *CliffHubProjects) pushScreen(ctx context.Context, p *model.CodingProjec
 	}); err != nil {
 		return err
 	}
+	return s.rekeyScreen(ctx, p, ls, rs)
+}
+
+// rekeyScreen moves a local screen row to the ID CliffHub gave it: the image
+// reference follows, then the new row is written and the old one removed.
+func (s *CliffHubProjects) rekeyScreen(ctx context.Context, p *model.CodingProject, ls *model.ProjectScreen, rs *cliffhub.Screen) error {
 	next := *ls
 	next.ID, next.SourceSHA256 = rs.ID, rs.ImageSHA256
 	if err := s.images.AddRef(ctx, ls.AttachmentID, model.ScreenAttachmentRef(rs.ID)); err != nil {
@@ -535,11 +546,85 @@ func (s *CliffHubProjects) pushScreen(ctx context.Context, p *model.CodingProjec
 	if err := s.store.PutScreen(ctx, &next); err != nil {
 		return err
 	}
+	return s.dropScreenRow(ctx, p, ls)
+}
+
+// dropScreenRow removes a local screen row and its image reference.
+func (s *CliffHubProjects) dropScreenRow(ctx context.Context, p *model.CodingProject, ls *model.ProjectScreen) error {
 	if err := s.store.DeleteScreen(ctx, p.Key, ls.ID); err != nil {
 		return err
 	}
 	_ = s.images.RemoveRef(ctx, ls.AttachmentID, model.ScreenAttachmentRef(ls.ID))
 	return nil
+}
+
+// settlePushedScreens finishes a push that CliffHub took but ex failed to
+// record. Such a local row is still marked never pushed, so without this the
+// sync would import CliffHub's screen as a copy AND upload the row again: a
+// duplicate in CliffHub on every retry. A never-pushed row matches a CliffHub
+// screen when the image hash and every text field agree (so a screen someone
+// added in CliffHub with the same picture but other words is left alone):
+//   - no local row names that screen: the row takes its ID (the re-key failed);
+//   - a pushed row with the same image already names it: the row is the old
+//     one whose removal failed, so it goes.
+//
+// byID is updated to match.
+func (s *CliffHubProjects) settlePushedScreens(ctx context.Context, p *model.CodingProject, sys cliffhub.System, byID map[string]*model.ProjectScreen) (bool, error) {
+	var pending []*model.ProjectScreen
+	for _, ls := range byID {
+		if ls.SourceSHA256 == "" {
+			pending = append(pending, ls)
+		}
+	}
+	if len(pending) == 0 || len(sys.Screens) == 0 {
+		return false, nil
+	}
+	slices.SortFunc(pending, func(a, b *model.ProjectScreen) int { return strings.Compare(a.ID, b.ID) })
+	type match struct {
+		in  cliffhub.ScreenInput
+		sha string
+	}
+	remote := map[match]cliffhub.Screen{}
+	for _, rs := range sys.Screens {
+		in := screenInputOf(screenFromSystem(p.Key, rs, s.now()))
+		if _, seen := remote[match{in, rs.ImageSHA256}]; !seen {
+			remote[match{in, rs.ImageSHA256}] = rs
+		}
+	}
+	changed := false
+	for _, ls := range pending {
+		data, err := s.readImage(ctx, ls.AttachmentID)
+		if err != nil {
+			return changed, err
+		}
+		sum := sha256.Sum256(data)
+		// Both sides through the same normalising (an empty viewport is
+		// desktop, and so on), as CliffHub stores what ex sends.
+		local := screenFromSystem(p.Key, cliffhub.Screen{Page: ls.Page, Description: ls.Description, Viewport: ls.Viewport,
+			State: ls.State, SeenBy: ls.SeenBy, Route: ls.Route}, s.now())
+		key := match{screenInputOf(local), hex.EncodeToString(sum[:])}
+		rs, ok := remote[key]
+		if !ok {
+			continue
+		}
+		switch owner := byID[rs.ID]; {
+		case owner == nil:
+			if err := s.rekeyScreen(ctx, p, ls, &rs); err != nil {
+				return changed, err
+			}
+			byID[rs.ID] = &model.ProjectScreen{ID: rs.ID, AttachmentID: ls.AttachmentID, SourceSHA256: rs.ImageSHA256}
+		case owner.SourceSHA256 != "" && owner.AttachmentID == ls.AttachmentID:
+			if err := s.dropScreenRow(ctx, p, ls); err != nil {
+				return changed, err
+			}
+		default:
+			continue
+		}
+		delete(byID, ls.ID)
+		delete(remote, key)
+		changed = true
+	}
+	return changed, nil
 }
 
 // SaveScreen writes a screen of a linked project to CliffHub, as actorID:

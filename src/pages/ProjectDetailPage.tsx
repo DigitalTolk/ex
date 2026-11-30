@@ -251,6 +251,7 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
   const editHref = externalHref(detail.editURL);
   if (editHref) {
     const { project } = detail;
+    const links = project.links ?? [];
     return (
       <div className="max-w-2xl space-y-4">
         <ManagedInCliffHub href={editHref} what="A project's name, app link, description, links and instructions" />
@@ -259,11 +260,11 @@ function OverviewTab({ detail }: { detail: ProjectDetail }) {
         <ReadOnlyField label="What it is and who uses it" value={project.description} />
         <div>
           <p className="text-sm font-medium">Links</p>
-          {(project.links ?? []).length === 0 ? (
+          {links.length === 0 ? (
             <p className="mt-0.5 text-sm text-muted-foreground">Not set</p>
           ) : (
             <ul className="mt-0.5 space-y-0.5 text-sm">
-              {(project.links ?? []).map((l) => (
+              {links.map((l) => (
                 <li key={l.url}>
                   <a className="underline" href={externalHref(l.url)} target="_blank" rel="noreferrer noopener">
                     {l.label || l.url}

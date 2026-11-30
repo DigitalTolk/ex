@@ -176,6 +176,7 @@ describe('ProjectDetailPage', () => {
         {
           appURL: 'https://a.example.com',
           description: 'Desc',
+          instructions: '',
           links: [{ label: 'Figma', url: 'https://figma.example.com' }],
           name: 'Acme 2',
         },
@@ -193,7 +194,9 @@ describe('ProjectDetailPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove link 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(patches).toEqual([{ appURL: '', description: '', links: [{ label: 'B', url: 'https://b.example.com' }] }]),
+      expect(patches).toEqual([
+        { appURL: '', description: '', instructions: '', links: [{ label: 'B', url: 'https://b.example.com' }] },
+      ]),
     );
   });
 
@@ -264,6 +267,141 @@ describe('ProjectDetailPage', () => {
     expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled();
     release();
     expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument();
+  });
+});
+
+describe('ProjectDetailPage: instructions for agents', () => {
+  it('edits and saves the instructions of a project ex holds alone', async () => {
+    current = detail({ instructions: 'Run: make dev' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Overview' }));
+    const instructions = screen.getByLabelText('Instructions for agents') as HTMLTextAreaElement;
+    expect(instructions.value).toBe('Run: make dev');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(instructions, { target: { value: 'Run: make dev\nTest: make check' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { appURL: '', description: '', instructions: 'Run: make dev\nTest: make check', links: [] },
+      ]),
+    );
+    expect(showToast).toHaveBeenCalledWith('Project saved', 'success');
+    // The refetched project holds the new text, so nothing is left to save.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+  });
+});
+
+describe('ProjectDetailPage: a project linked to CliffHub', () => {
+  const EDIT_URL = 'https://cliffhub.example.com/systems/sys-1';
+  // A read-only field is its label paragraph followed by its value.
+  const fieldValue = (label: string) => screen.getByText(label, { selector: 'p' }).nextElementSibling;
+  function linked(over: Partial<ProjectDetail['project']> = {}, canManage = true): ProjectDetail {
+    return { ...detail({ systemID: 'sys-1', ...over }, canManage), editURL: EDIT_URL };
+  }
+
+  it('opens the project in CliffHub and offers no delete, even to a manager', async () => {
+    current = linked();
+    renderPage();
+    expect(await screen.findByTestId('project-open-cliffhub')).toHaveAttribute('href', EDIT_URL);
+    expect(screen.getByRole('link', { name: /Open in CliffHub/ })).toHaveAttribute('target', '_blank');
+    expect(screen.queryByTestId('project-delete')).not.toBeInTheDocument();
+  });
+
+  it('shows design notes read-only while the theme stays editable', async () => {
+    current = linked({ designNotes: 'Radius 8\nFont: Inter' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Design notes' }));
+    const notice = screen.getByTestId('project-managed-in-cliffhub');
+    expect(notice).toHaveTextContent('Design notes and the UI library are edited in CliffHub');
+    expect(within(notice).getByRole('link', { name: /Edit in CliffHub/ })).toHaveAttribute('href', EDIT_URL);
+    expect(screen.queryByRole('textbox', { name: 'Design notes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(fieldValue('UI library')).toHaveTextContent('Not set');
+    expect(fieldValue('Design notes')).toHaveTextContent('Radius 8 Font: Inter');
+
+    // The stylesheet is ex's own, so a linked project can still set it.
+    const theme = screen.getByTestId('theme-card');
+    fireEvent.click(within(theme).getByRole('button', { name: 'Paste instead' }));
+    fireEvent.change(within(theme).getByLabelText('Paste stylesheet'), { target: { value: ':root { --primary: red; }' } });
+    fireEvent.click(within(theme).getByRole('button', { name: 'Save theme' }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ themeCSS: ':root { --primary: red; }', themeFilename: 'pasted.css' }]),
+    );
+    expect(showToast).toHaveBeenCalledWith('Theme saved', 'success');
+  });
+
+  it('shows the UI library a linked project names', async () => {
+    current = linked({ uiLibrary: 'shadcn/ui' });
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Design notes' }));
+    expect(fieldValue('UI library')).toHaveTextContent('shadcn/ui');
+    expect(fieldValue('Design notes')).toHaveTextContent('Not set');
+  });
+
+  it('shows the overview read-only, links and instructions included', async () => {
+    current = linked({
+      appURL: 'https://acme.example.com',
+      description: 'Bookings for clients',
+      links: [
+        { label: 'Figma', url: 'https://figma.example.com/acme' },
+        { label: '', url: 'https://storybook.example.com' },
+      ],
+      instructions: 'Run: make dev',
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Overview' }));
+    expect(screen.getByTestId('project-managed-in-cliffhub')).toHaveTextContent(
+      "A project's name, app link, description, links and instructions are edited in CliffHub",
+    );
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(fieldValue('Product name')).toHaveTextContent('Acme');
+    expect(fieldValue('App link')).toHaveTextContent('https://acme.example.com');
+    expect(fieldValue('What it is and who uses it')).toHaveTextContent('Bookings for clients');
+    expect(screen.getByRole('link', { name: 'Figma' })).toHaveAttribute('href', 'https://figma.example.com/acme');
+    // A link without a label shows its address.
+    expect(screen.getByRole('link', { name: 'https://storybook.example.com' })).toHaveAttribute(
+      'href',
+      'https://storybook.example.com',
+    );
+    expect(fieldValue('Instructions for agents')).toHaveTextContent('Run: make dev');
+  });
+
+  it('says Not set for every overview field CliffHub left empty', async () => {
+    current = linked();
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Overview' }));
+    expect(fieldValue('Links')).toHaveTextContent('Not set');
+    // App link, description, links and instructions.
+    expect(screen.getAllByText('Not set')).toHaveLength(4);
+  });
+
+  it('shows repos read-only to a manager, with each known default branch', async () => {
+    current = linked({
+      repos: [
+        { path: 'grp/web', role: 'frontend', defaultBranch: 'main' },
+        { path: 'grp/api', role: 'backend' },
+      ],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Repos' }));
+    expect(screen.getByTestId('project-managed-in-cliffhub')).toHaveTextContent('Repos are edited in CliffHub');
+    expect(screen.queryByText(/Only the project.s creator or an admin can change them/)).not.toBeInTheDocument();
+    expect(screen.getByText('grp/web').nextElementSibling).toHaveTextContent('frontend · main');
+    expect(screen.getByText('grp/api').nextElementSibling).toHaveTextContent(/^backend$/);
+    expect(screen.queryByRole('button', { name: 'Add repo' })).not.toBeInTheDocument();
+  });
+
+  it('treats a CliffHub link that is not plain http(s) as no link at all', async () => {
+    current = { ...detail(), editURL: 'javascript:alert(1)' };
+    renderPage();
+    expect(await screen.findByTestId('project-delete')).toBeInTheDocument();
+    expect(screen.queryByTestId('project-open-cliffhub')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.queryByTestId('project-managed-in-cliffhub')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Instructions for agents')).toBeInTheDocument();
   });
 });
 

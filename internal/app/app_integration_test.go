@@ -125,6 +125,10 @@ func fullConfig(t *testing.T) *config.Config {
 	cfg.MSTenantID, cfg.MSClientID, cfg.MSClientSecret = "tenant", "ex", "secret"
 	cfg.MSTokenKey = base64.StdEncoding.EncodeToString(make([]byte, 32))
 	cfg.UserGroupEntraParentGroup, cfg.UserGroupSyncInterval = "parent-1", time.Hour
+	cliffhubSrv := stubServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"stub"}`, http.StatusServiceUnavailable)
+	})
+	cfg.CliffHubURL, cfg.CliffHubAPIKey, cfg.CliffHubSyncInterval = cliffhubSrv.URL, strings.Repeat("k", 32), time.Hour
 	withGraphAt(t, graphStub(t))
 	cfg.OpenSearchURL = searchStub(t).URL
 	return cfg
@@ -171,7 +175,7 @@ func get(t *testing.T, url string) *http.Response {
 func TestBootWithEveryIntegrationServesAndShutsDownInOrder(t *testing.T) {
 	a := boot(t, fullConfig(t))
 	if a.chat.directorySync == nil || a.agents.engine == nil || a.search.mappingRebuilder == nil || a.infra.s3 == nil || a.chat.mailer == nil ||
-		a.notify.sharePoint == nil {
+		a.notify.sharePoint == nil || a.agents.cliffhubProjects == nil {
 		t.Fatal("full config: an optional integration did not come up")
 	}
 

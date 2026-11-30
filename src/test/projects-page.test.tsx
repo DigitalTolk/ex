@@ -1,15 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ProjectsPage from '@/pages/ProjectsPage';
-import type { ProjectSummary } from '@/hooks/useProjects';
+import type { ProjectSource, ProjectSummary } from '@/hooks/useProjects';
 
 type ApiInit = { method?: string; body?: string };
 const mockApiFetch = vi.fn<(path: string, init?: ApiInit) => Promise<unknown>>();
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   apiFetch: (path: string, init?: ApiInit) => mockApiFetch(path, init),
+}));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
+  showToast,
 }));
 
 const NOW = Date.now();
@@ -45,6 +50,7 @@ function renderPage() {
 
 beforeEach(() => {
   mockApiFetch.mockReset();
+  showToast.mockReset();
 });
 
 describe('ProjectsPage', () => {
@@ -136,5 +142,121 @@ describe('ProjectsPage', () => {
     expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
     release();
     expect(await screen.findByTestId('detail-route')).toBeInTheDocument();
+  });
+});
+
+describe('ProjectsPage: projects from CliffHub', () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+  // serve answers the list and the sync status; sync stands in for the POST.
+  function serve(source: () => ProjectSource | null, list: () => ProjectSummary[], sync: () => Promise<unknown>) {
+    mockApiFetch.mockImplementation(async (path, init) => {
+      if (path === '/api/v1/project-source/sync' && init?.method === 'POST') return sync();
+      if (path === '/api/v1/project-source') return { source: source() };
+      if (path === '/api/v1/projects') return { projects: list() };
+      throw new Error(`unexpected ${path}`);
+    });
+  }
+
+  it('says when CliffHub last synced, syncs now, and shows the refreshed status and list', async () => {
+    let source: ProjectSource = { provider: 'cliffhub', newURL: 'https://cliffhub.example.com/systems/new', lastSyncAt: minutesAgo(5) };
+    let list = projects().slice(0, 1);
+    let release!: () => void;
+    serve(
+      () => source,
+      () => list,
+      async () => {
+        await new Promise<void>((r) => (release = r));
+        source = { ...source, lastSyncAt: new Date().toISOString() };
+        list = projects().slice(0, 2);
+        return { result: {} };
+      },
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(bar).toHaveTextContent('Projects are CliffHub systems.');
+    expect(await within(bar).findByText('Synced 5 minutes ago')).toBeInTheDocument();
+    expect(within(bar).getByRole('link', { name: /Open CliffHub/ })).toHaveAttribute(
+      'href',
+      'https://cliffhub.example.com/systems/new',
+    );
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByTestId('project-row-beta')).not.toBeInTheDocument();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    expect(await within(bar).findByRole('button', { name: 'Syncing…' })).toBeDisabled();
+    expect(mockApiFetch).toHaveBeenCalledWith('/api/v1/project-source/sync', { method: 'POST' });
+    release();
+
+    expect(await within(bar).findByText('Synced just now')).toBeInTheDocument();
+    expect(await screen.findByTestId('project-row-beta')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows why the last sync failed instead of when it ran', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', lastSyncAt: minutesAgo(5), lastError: 'CliffHub answered 502' }),
+      () => [],
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await within(bar).findByRole('alert')).toHaveTextContent('Last sync failed: CliffHub answered 502');
+    expect(bar).not.toHaveTextContent('Synced');
+    expect(within(bar).queryByRole('link', { name: /Open CliffHub/ })).not.toBeInTheDocument();
+  });
+
+  it('toasts a sync that fails, with or without a message', async () => {
+    let failure: unknown = new Error('a sync is already running');
+    serve(
+      () => ({ provider: 'cliffhub', lastSyncAt: minutesAgo(5) }),
+      () => [],
+      async () => {
+        throw failure;
+      },
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('a sync is already running'));
+    expect(await within(bar).findByRole('button', { name: 'Sync now' })).toBeEnabled();
+
+    failure = 'odd';
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Sync failed'));
+    expect(within(bar).getByText('Synced 5 minutes ago')).toBeInTheDocument();
+  });
+
+  it('shows the bar before the first sync, without a link that is not plain http(s)', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', newURL: 'javascript:alert(1)' }),
+      () => [],
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await screen.findByTestId('projects-empty')).toBeInTheDocument();
+    expect(bar).not.toHaveTextContent('Synced');
+    expect(within(bar).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(bar).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+  });
+
+  it('shows no bar when projects are ex\'s own', async () => {
+    // The list waits for the source answer, so once rows show, the null source has landed too.
+    let sourceServed!: () => void;
+    const served = new Promise<void>((r) => (sourceServed = r));
+    mockApiFetch.mockImplementation(async (path) => {
+      if (path === '/api/v1/project-source') {
+        sourceServed();
+        return { source: null };
+      }
+      await served;
+      return { projects: projects() };
+    });
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByTestId('project-source')).not.toBeInTheDocument();
   });
 });
