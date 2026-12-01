@@ -7,32 +7,26 @@ import { MessageRichAttachments } from './MessageRichAttachments';
 describe('a webhook card in a real browser', () => {
   const card = () => getComputedStyle(document.querySelector('[data-testid="message-rich-attachment"]') as HTMLElement);
 
-  it("runs a coloured card's colour down its left side, far along the top and a short way along the bottom, with no fade", async () => {
+  it("runs a coloured card's colour along the top and down its left side in a 3px line, fading out", async () => {
     await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
     const s = card();
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
-      expect(width).toBe('2px');
+      expect(width).toBe('3px');
     }
-    // Four flat layers: the surface, the top arm, the left edge with its
-    // corner, the border. Each is one colour from end to end, so nothing fades.
-    const layers = [...s.backgroundImage.matchAll(/linear-gradient\((.+?\)), (.+?\))\)/g)];
+    // The surface, the top arm, the left edge, the border colour. Both arms
+    // start in the card's mark hue and fade to nothing over the border.
+    const layers = s.backgroundImage.split(/,\s*(?=linear-gradient)/);
     expect(layers).toHaveLength(4);
-    for (const [, from, to] of layers) expect(from).toBe(to);
-    // Long along the top, short along the bottom; the rest of the
-    // border is another colour.
-    expect(s.backgroundSize.startsWith('auto, min(36%, 240px) 50%, 48px 100%')).toBe(true);
-    expect(layers[1][1]).toBe(layers[2][1]);
-    expect(layers[1][1]).not.toBe(layers[3][1]);
+    expect(layers[1]).toMatch(/^linear-gradient\(to right, rgb\(209, 0, 63\) 30%, rgba\(0, 0, 0, 0\)\)$/);
+    expect(layers[2]).toMatch(/^linear-gradient\(rgb\(209, 0, 63\) 30%, rgba\(0, 0, 0, 0\)\)$/);
+    expect(s.backgroundSize.startsWith('auto, min(45%, 288px) 50%, 24px 100%')).toBe(true);
   });
 
-  it("draws the mark in the card's loud status hue and fills the icon with it, glyph cut out", async () => {
+  it("fills the status icon with the card's loud mark hue, glyph cut out", async () => {
     await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
-    const s = card();
-    const mark = [...s.backgroundImage.matchAll(/linear-gradient\((.+?\)), /g)][1][1];
-    // --card-mark-red in the light theme: #D1003F, not the text tone.
-    expect(mark).toBe('rgb(209, 0, 63)');
     const icon = getComputedStyle(document.querySelector('[data-testid="card-status-icon"]') as SVGElement);
-    expect(icon.fill).toBe(mark);
+    // --card-mark-red in the light theme: #D1003F, not the text tone.
+    expect(icon.fill).toBe('rgb(209, 0, 63)');
     expect(icon.stroke).toBe(getComputedStyle(document.body).backgroundColor);
   });
 

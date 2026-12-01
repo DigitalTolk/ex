@@ -989,12 +989,6 @@ body > :not(#root) {
   }
 }
 
-/* A coloured card's outline (lib/card-tint): the ordinary 2px border with
-   the card's hue (--card-hue) down its whole left edge, a long arm along the
-   top (a third of the card, at most 15rem) and a short arm along the
-   bottom. Flat layers, painted as backgrounds so the colour follows the
-   rounded corners: the surface, the top arm, the left edge with its bottom arm,
-   the border. */
 /* The hues a card's mark and status icon are drawn in: louder than the
    rt-* text tones, and picked so error, warning, success and information
    stay apart under red-green and blue-yellow colour blindness (crimson vs
@@ -1020,12 +1014,17 @@ html.dark {
   --card-mark-brown: #E0A27F;
   --card-mark-gray: #B5B2B3;
 }
+/* A coloured card's outline (lib/card-tint): a 3px border with the card's
+   hue (--card-hue) along the top, fading out over a long arm (up to 18rem),
+   and down the left edge, fading out towards the bottom. Painted as
+   background layers so the colour follows the rounded corners: the surface,
+   the top arm, the left edge, then the border colour the fades end in. */
 .card-outline {
-  border: 2px solid transparent;
+  border: 3px solid transparent;
   background:
     linear-gradient(var(--color-background), var(--color-background)) padding-box,
-    linear-gradient(var(--card-hue), var(--card-hue)) top left / min(36%, 15rem) 50% no-repeat border-box,
-    linear-gradient(var(--card-hue), var(--card-hue)) left / 48px 100% no-repeat border-box,
+    linear-gradient(to right, var(--card-hue) 30%, transparent) top left / min(45%, 18rem) 50% no-repeat border-box,
+    linear-gradient(to bottom, var(--card-hue) 30%, transparent) left / 1.5rem 100% no-repeat border-box,
     linear-gradient(var(--color-border), var(--color-border)) border-box;
 }
 
