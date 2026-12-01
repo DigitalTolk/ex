@@ -7,19 +7,18 @@ import { MessageRichAttachments } from './MessageRichAttachments';
 describe('a webhook card in a real browser', () => {
   const card = () => getComputedStyle(document.querySelector('[data-testid="message-rich-attachment"]') as HTMLElement);
 
-  it("runs a coloured card's colour along the top and down its left side in a 3px line, fading out", async () => {
+  it("outlines a coloured card in a 3px line that starts in its hue and fades into the border", async () => {
     await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
     const s = card();
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
       expect(width).toBe('3px');
     }
-    // The surface, the top arm, the left edge, the border colour. Both arms
-    // start in the card's mark hue and fade to nothing over the border.
+    // The surface, then the border: from the card's mark hue (light theme
+    // --card-mark-red) at the top-left corner, diagonally into the border.
     const layers = s.backgroundImage.split(/,\s*(?=linear-gradient)/);
-    expect(layers).toHaveLength(4);
-    expect(layers[1]).toMatch(/^linear-gradient\(to right, rgb\(209, 0, 63\) 30%, rgba\(0, 0, 0, 0\)\)$/);
-    expect(layers[2]).toMatch(/^linear-gradient\(rgb\(209, 0, 63\) 30%, rgba\(0, 0, 0, 0\)\)$/);
-    expect(s.backgroundSize.startsWith('auto, min(45%, 288px) 50%, 24px 100%')).toBe(true);
+    expect(layers).toHaveLength(2);
+    expect(layers[1]).toMatch(/^linear-gradient\(135deg, rgb\(209, 0, 63\) 0%, rgb\(\d+, \d+, \d+\) 45%\)$/);
+    expect(layers[1]).not.toContain('rgb(209, 0, 63) 45%');
   });
 
   it("fills the status icon with the card's loud mark hue, glyph cut out", async () => {

@@ -39,9 +39,9 @@ export function cardTint(color?: string): RichColor | null {
   return 'purple';
 }
 
-// A card with a colour marks the top-left corner of its border in that hue
-// (.card-outline in index.css reads --card-hue), and its status icon is
-// filled with it. The hues are the --card-mark-* set, louder than the text
+// A card with a colour has an outline that starts in that hue at the
+// top-left corner and fades into the border (.card-outline in index.css
+// reads --card-hue), and its status icon is filled with it. The hues are the --card-mark-* set, louder than the text
 // tones and told apart under colour blindness; the icon's shape carries the
 // meaning for anyone who still can't tell them apart.
 const HUE: Record<RichColor, string> = {
