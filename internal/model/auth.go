@@ -60,3 +60,34 @@ type RefreshToken struct {
 	// matter how often it refreshes.
 	AuthTime *time.Time `json:"authTime,omitempty" dynamodbav:"authTime,omitempty"`
 }
+
+// SessionRevocation is the outcome of signing every account out at once.
+type SessionRevocation struct {
+	// SignedOut counts the accounts that had a session and lost it.
+	SignedOut int `json:"signedOut"`
+	// Sessions counts the refresh tokens deleted, rotated ones included.
+	Sessions int `json:"sessions"`
+	// Failed counts the accounts whose sessions could not be revoked. Running
+	// it again retries them; accounts already signed out are skipped.
+	Failed int `json:"failed"`
+}
+
+// SessionRevocationState is where a queued sign-everyone-out run is.
+type SessionRevocationState string
+
+const (
+	SessionRevocationQueued  SessionRevocationState = "queued"
+	SessionRevocationRunning SessionRevocationState = "running"
+	SessionRevocationDone    SessionRevocationState = "done"
+	// SessionRevocationFailed means the run gave up after its retries; some
+	// accounts may still be signed in.
+	SessionRevocationFailed SessionRevocationState = "failed"
+)
+
+// SessionRevocationRun is one queued sign-everyone-out run.
+type SessionRevocationRun struct {
+	ID    string                 `json:"id"`
+	State SessionRevocationState `json:"state"`
+	// Result is set once the run is done.
+	Result *SessionRevocation `json:"result,omitempty"`
+}

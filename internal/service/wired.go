@@ -24,6 +24,7 @@ func (s *UserService) Wired() error {
 	return wiring.Check("user service",
 		wiring.Dep{Name: "media URL cache", Set: s.mediaCache != nil},
 		wiring.Dep{Name: "token store", Set: s.tokens != nil},
+		wiring.Dep{Name: "session revoke queue", Set: s.revokeQueue != nil},
 		wiring.Dep{Name: "runner revoker", Set: s.runners != nil},
 		wiring.Dep{Name: "automation stopper", Set: s.automations != nil},
 		wiring.Dep{Name: "audience invalidator", Set: s.audience != nil},

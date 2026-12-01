@@ -455,6 +455,35 @@ func (h *UserHandler) SetUserStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, user)
 }
 
+// RevokeAllSessions queues a run that signs every account except the
+// caller's out of every device, and answers 202 with the queued run.
+// Admin-only.
+func (h *UserHandler) RevokeAllSessions(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	run, err := h.userSvc.StartRevokeAllSessions(r.Context(), middleware.UserIDFromContext(r.Context()))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+// SessionRevocationRun reports where a queued sign-everyone-out run is, with
+// its result once done. Admin-only.
+func (h *UserHandler) SessionRevocationRun(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	run, err := h.userSvc.SessionRevocationRun(r.Context(), pathParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
 // CreateAvatarUploadURL returns a presigned PUT URL the browser can use to
 // upload an avatar directly to S3 without the bytes passing through this
 // server. The browser then PATCHes /users/me with the returned key to

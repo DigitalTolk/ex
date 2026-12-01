@@ -210,9 +210,9 @@ func TestBootWithEveryIntegrationServesAndShutsDownInOrder(t *testing.T) {
 		t.Fatalf("shutdown order = %v, want %v", order, want)
 	}
 	// broker, task Redis, task queue and the started workers (pushes,
-	// SharePoint) were released.
-	if closers != 5 || a.closers != nil {
-		t.Fatalf("closers = %d (left %v), want 5 run", closers, a.closers)
+	// SharePoint, sessions) were released.
+	if closers != 6 || a.closers != nil {
+		t.Fatalf("closers = %d (left %v), want 6 run", closers, a.closers)
 	}
 }
 

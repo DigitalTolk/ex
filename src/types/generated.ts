@@ -1180,6 +1180,47 @@ export interface RefreshToken {
    */
   authTime?: string /* RFC3339 */;
 }
+/**
+ * SessionRevocation is the outcome of signing every account out at once.
+ */
+export interface SessionRevocation {
+  /**
+   * SignedOut counts the accounts that had a session and lost it.
+   */
+  signedOut: number /* int */;
+  /**
+   * Sessions counts the refresh tokens deleted, rotated ones included.
+   */
+  sessions: number /* int */;
+  /**
+   * Failed counts the accounts whose sessions could not be revoked. Running
+   * it again retries them; accounts already signed out are skipped.
+   */
+  failed: number /* int */;
+}
+/**
+ * SessionRevocationState is where a queued sign-everyone-out run is.
+ */
+export type SessionRevocationState = string;
+export const SessionRevocationQueued: SessionRevocationState = "queued";
+export const SessionRevocationRunning: SessionRevocationState = "running";
+export const SessionRevocationDone: SessionRevocationState = "done";
+/**
+ * SessionRevocationFailed means the run gave up after its retries; some
+ * accounts may still be signed in.
+ */
+export const SessionRevocationFailed: SessionRevocationState = "failed";
+/**
+ * SessionRevocationRun is one queued sign-everyone-out run.
+ */
+export interface SessionRevocationRun {
+  id: string;
+  state: SessionRevocationState;
+  /**
+   * Result is set once the run is done.
+   */
+  result?: SessionRevocation;
+}
 
 //////////
 // source: blocks.go
