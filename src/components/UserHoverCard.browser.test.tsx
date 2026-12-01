@@ -314,6 +314,10 @@ describe('UserHoverCard browser', () => {
     };
     const card = () => document.querySelector('[data-testid="popover-portal"]') as HTMLElement;
     const row = () => document.querySelector('[data-testid="hover-card-usergroups"]')!.closest('div') as HTMLElement;
+    // Sizes compare to a tenth of a pixel: WebKit lays out in fractions of a
+    // pixel, so the same box can measure 217 or 216.9998 depending on where
+    // the card lands (a busy runner showed both). A real one-line change is
+    // a whole line, far outside that.
     const lastSeenRow = () => Array.from(document.querySelectorAll('dl dt')).find((d) => d.textContent === 'Last seen')!.parentElement as HTMLElement;
 
     it('labels the row Squads, on one line, and fits short squads whole', async () => {
@@ -321,9 +325,9 @@ describe('UserHoverCard browser', () => {
       expect(row().querySelector('dt')!.textContent).toBe('Squads');
       expect(document.querySelector('[data-testid="hover-card-usergroups"]')!.textContent).toBe('@eng, @eng-dope');
       expect(document.querySelector('[data-testid="hover-card-usergroups-more"]')).toBeNull();
-      expect(row().getBoundingClientRect().height).toBe(lastSeenRow().getBoundingClientRect().height);
+      expect(row().getBoundingClientRect().height).toBeCloseTo(lastSeenRow().getBoundingClientRect().height, 1);
       if (card().dataset.mobileSheet !== 'true') {
-        expect(card().getBoundingClientRect().width).toBe(320);
+        expect(card().getBoundingClientRect().width).toBeCloseTo(320, 1);
       }
     });
 
@@ -342,8 +346,8 @@ describe('UserHoverCard browser', () => {
       const shownCount = shown.split(', ').length;
       expect(shown.split(', ').every((h, i) => h === `@${many[i]}`)).toBe(true);
       expect(more!.textContent).toBe(`+${many.length - shownCount}and ${many.length - shownCount} more squads`);
-      expect(row().getBoundingClientRect().height).toBe(lastSeenRow().getBoundingClientRect().height);
-      expect(card().getBoundingClientRect().height).toBe(oneSquadHeight);
+      expect(row().getBoundingClientRect().height).toBeCloseTo(lastSeenRow().getBoundingClientRect().height, 1);
+      expect(card().getBoundingClientRect().height).toBeCloseTo(oneSquadHeight, 1);
     });
   });
 });
