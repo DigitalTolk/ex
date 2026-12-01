@@ -25,6 +25,17 @@ describe('a webhook card in a real browser', () => {
     expect(layers[1][1]).not.toBe(layers[3][1]);
   });
 
+  it("draws the mark in the card's loud status hue and fills the icon with it, glyph cut out", async () => {
+    await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
+    const s = card();
+    const mark = [...s.backgroundImage.matchAll(/linear-gradient\((.+?\)), /g)][1][1];
+    // --card-mark-red in the light theme: #D1003F, not the text tone.
+    expect(mark).toBe('rgb(209, 0, 63)');
+    const icon = getComputedStyle(document.querySelector('[data-testid="card-status-icon"]') as SVGElement);
+    expect(icon.fill).toBe(mark);
+    expect(icon.stroke).toBe(getComputedStyle(document.body).backgroundColor);
+  });
+
   it('gives a card with no colour the ordinary border and no corner mark', async () => {
     await render(<MessageRichAttachments attachments={[{ title: 'Nightly report' }]} />);
     const s = card();

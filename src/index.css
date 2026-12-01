@@ -995,6 +995,31 @@ body > :not(#root) {
    bottom. Flat layers, painted as backgrounds so the colour follows the
    rounded corners: the surface, the top arm, the left edge with its bottom arm,
    the border. */
+/* The hues a card's mark and status icon are drawn in: louder than the
+   rt-* text tones, and picked so error, warning, success and information
+   stay apart under red-green and blue-yellow colour blindness (crimson vs
+   teal vs amber vs azure, with wide lightness gaps), each at least 3:1
+   against the card's surface. */
+:root {
+  --card-mark-red: #D1003F;
+  --card-mark-orange: #D97400;
+  --card-mark-yellow: #B88600;
+  --card-mark-green: #00A383;
+  --card-mark-blue: #1F5FD6;
+  --card-mark-purple: #8A3FD9;
+  --card-mark-brown: #9A5530;
+  --card-mark-gray: #6B6862;
+}
+html.dark {
+  --card-mark-red: #F2385F;
+  --card-mark-orange: #FFA52E;
+  --card-mark-yellow: #FFD43B;
+  --card-mark-green: #4BEBC8;
+  --card-mark-blue: #3A86FF;
+  --card-mark-purple: #B983FF;
+  --card-mark-brown: #E0A27F;
+  --card-mark-gray: #B5B2B3;
+}
 .card-outline {
   border: 2px solid transparent;
   background:

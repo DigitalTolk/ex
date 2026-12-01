@@ -40,30 +40,19 @@ export function cardTint(color?: string): RichColor | null {
 }
 
 // A card with a colour marks the top-left corner of its border in that hue
-// (.card-outline in index.css reads --card-hue). No fill and no side bar:
-// the hue is a hint, and the card's status icon carries the meaning for
-// anyone who can't tell the hues apart.
+// (.card-outline in index.css reads --card-hue), and its status icon is
+// filled with it. The hues are the --card-mark-* set, louder than the text
+// tones and told apart under colour blindness; the icon's shape carries the
+// meaning for anyone who still can't tell them apart.
 const HUE: Record<RichColor, string> = {
-  gray: '[--card-hue:var(--color-rt-gray)]',
-  brown: '[--card-hue:var(--color-rt-brown)]',
-  orange: '[--card-hue:var(--color-rt-orange)]',
-  yellow: '[--card-hue:var(--color-rt-yellow)]',
-  green: '[--card-hue:var(--color-rt-green)]',
-  blue: '[--card-hue:var(--color-rt-blue)]',
-  purple: '[--card-hue:var(--color-rt-purple)]',
-  red: '[--card-hue:var(--color-rt-red)]',
-};
-
-// The hue as a text colour, for the card's status icon.
-export const HUE_TEXT: Record<RichColor, string> = {
-  gray: 'text-rt-gray',
-  brown: 'text-rt-brown',
-  orange: 'text-rt-orange',
-  yellow: 'text-rt-yellow',
-  green: 'text-rt-green',
-  blue: 'text-rt-blue',
-  purple: 'text-rt-purple',
-  red: 'text-rt-red',
+  gray: '[--card-hue:var(--card-mark-gray)]',
+  brown: '[--card-hue:var(--card-mark-brown)]',
+  orange: '[--card-hue:var(--card-mark-orange)]',
+  yellow: '[--card-hue:var(--card-mark-yellow)]',
+  green: '[--card-hue:var(--card-mark-green)]',
+  blue: '[--card-hue:var(--card-mark-blue)]',
+  purple: '[--card-hue:var(--card-mark-purple)]',
+  red: '[--card-hue:var(--card-mark-red)]',
 };
 
 // The card every chat card starts from: the page's surface in a 2px border.

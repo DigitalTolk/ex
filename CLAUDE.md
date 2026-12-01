@@ -238,6 +238,7 @@ If a new value is genuinely required, add it to `index.css` first and reference 
 | Online / presence | `--color-online` / `bg-online` | `#10B981` | Presence dots/labels. The one green accent — use the token, never raw `emerald-*`. |
 | Attention amber | `--color-pinned` / `border-pinned`, `text-pinned` | `#D97706` | "Stale" and similar attention marks. Use the token, never raw `amber-*`. A pinned message itself (its corner mark and "Pinned" label) uses the warning hue `--color-rt-yellow`, as a warning card does. |
 | File-type tiles | `--color-file-document` / `-spreadsheet` / `-presentation` / `-pdf`, glyph `--color-file-foreground` | `#2563EB` / `#16A34A` / `#EA580C` / `#DC2626`, `#FFFFFF` | `FileTypeIcon` only (SharePoint files). Same in both themes. |
+| Card status marks | `--card-mark-red` / `-orange` / `-yellow` / `-green` / `-blue` / `-purple` / `-brown` / `-gray` | `#D1003F` / `#D97400` / `#B88600` / `#00A383` / `#1F5FD6` / `#8A3FD9` / `#9A5530` / `#6B6862` | A webhook card's corner mark and solid status icon only (`lib/card-tint`). Louder than the `rt-*` text tones and chosen to stay apart under colour blindness; at least 3:1 on the surface. |
 
 #### Dark theme (`html.dark`)
 
@@ -263,6 +264,7 @@ If a new value is genuinely required, add it to `index.css` first and reference 
 | Brand / badges | `#DE5D83` | Same pink as light theme |
 | Online / presence | `#34D399` | Presence green, brighter than light for the dark surface (`--color-online`). |
 | Attention amber | `#FBBF24` | Brighter gold for dark (`--color-pinned`). |
+| Card status marks | `#F2385F` / `#FFA52E` / `#FFD43B` / `#4BEBC8` / `#3A86FF` / `#B983FF` / `#E0A27F` / `#B5B2B3` | `--card-mark-*`, same order as light. |
 
 The `--color-primary` **token** is the **neutral** accent colour and stays neutral in both themes — near-black in light, white in dark. The token itself is **never** pink. Per the design spec, the primary CTA **button** (`Button variant="default"`) is near-black in light and **pink in dark** — that pink comes from `dark:bg-brand` on the button variant, not from the token. The `Badge variant="brand"` stays pink in both modes.
 
