@@ -105,7 +105,7 @@ export function SharePointCard({
   const download = file && !file.folder ? file.downloadURL : undefined;
   return (
     <div className="mt-1.5 max-w-md" data-testid="sharepoint-card">
-      {/* The plain chat card; 1.5 padding inside its 3px border keeps the
+      {/* The plain chat card; 1.5 padding inside its 2px border keeps the
           content the room it had at this fixed height. */}
       <div className={`flex h-16 items-center gap-1 overflow-hidden rounded-lg p-1.5 ${PLAIN_CARD}`}>
         <a

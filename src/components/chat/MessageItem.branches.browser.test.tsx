@@ -234,15 +234,15 @@ describe('MessageItem desktop toolbar + menu branches', () => {
       <MessageItem message={makeMessage({ pinned: true })} authorName="Alice" isOwn channelId="channel-1" channelSlug="general" currentUserId="user-1" />,
     );
     const pinned = measure();
-    // The outline is painted over the row, the card's own: 3px, from the
+    // The outline is painted over the row, the card's own: 2px, from the
     // warning hue at the top-left corner fading diagonally into the border,
     // with the card's corners. It takes no clicks and no room.
     const outline = getComputedStyle(pinned.row, '::before');
     const warning = getComputedStyle(document.documentElement).getPropertyValue('--card-mark-yellow').trim();
-    expect(outline.backgroundImage).toMatch(/^linear-gradient\(135deg, rgb\(\d+, \d+, \d+\) 0%, rgb\(\d+, \d+, \d+\) 45%\)$/);
+    expect(outline.backgroundImage).toMatch(/^linear-gradient\(135deg, rgb\(\d+, \d+, \d+\) 0%, rgb\(\d+, \d+, \d+\) 70%\)$/);
     expect(warning).toBe('#B88600');
     expect(outline.backgroundImage).toContain('rgb(184, 134, 0) 0%');
-    expect(outline.paddingLeft).toBe('3px');
+    expect(outline.paddingLeft).toBe('2px');
     expect(getComputedStyle(pinned.row).borderRadius).toBe('8px');
     expect(outline.pointerEvents).toBe('none');
     expect(getComputedStyle(pinned.row).borderLeftWidth).toBe('0px');

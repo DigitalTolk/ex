@@ -35,8 +35,8 @@ describe('cardTint', () => {
     // No fill and no side bar: .card-outline marks a corner in --card-hue.
     expect(cardClass('danger')).toBe('card-outline [--card-hue:var(--card-mark-red)]');
     expect(cardClass('#0a0')).toBe('card-outline [--card-hue:var(--card-mark-green)]');
-    expect(cardClass()).toBe('border-[3px] border-border bg-background');
-    expect(cardClass('not-a-color')).toBe('border-[3px] border-border bg-background');
+    expect(cardClass()).toBe('border-2 border-border bg-background');
+    expect(cardClass('not-a-color')).toBe('border-2 border-border bg-background');
   });
 
   it('gives a quoted message and a link preview the plain card, with no corner mark', () => {

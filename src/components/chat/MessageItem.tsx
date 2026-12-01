@@ -944,7 +944,7 @@ function MessageItemImpl({
       // the lines before, however many there were.
       className={`group relative flex items-start gap-3 px-3 mobile:gap-2 mobile:px-2 ${firstInGroup ? 'pt-3 pb-0.5' : 'py-0.5'} hover:bg-chat-hover ${
         // A pinned message is outlined like a card (same corners, same fading
-        // 3px line), in the warning hue.
+        // 2px line), in the warning hue.
         message.pinned ? 'pinned-outline rounded-lg' : 'rounded-md'
       } ${highlighted ? 'ring-1 ring-inset ring-amber-400/50 rounded-md' : ''} touch:select-none touch:touch-pan-y touch:[-webkit-touch-callout:none] touch:[-webkit-user-select:none]`}
       data-pending={pendingState}

@@ -1014,19 +1014,19 @@ html.dark {
   --card-mark-brown: #E0A27F;
   --card-mark-gray: #B5B2B3;
 }
-/* A coloured card's outline (lib/card-tint): a 3px line that starts in the
+/* A coloured card's outline (lib/card-tint): a 2px line that starts in the
    card's hue (--card-hue) at the top-left corner and fades diagonally into
    the ordinary border. The first background paints the card's surface
    inside the border; the second is the border itself. */
 .card-outline {
-  border: 3px solid transparent;
+  border: 2px solid transparent;
   background:
     linear-gradient(var(--color-background), var(--color-background)) padding-box,
-    linear-gradient(135deg, var(--card-hue) 0%, var(--color-border) 45%) border-box;
+    linear-gradient(135deg, var(--card-hue) 0%, var(--color-border) 70%) border-box;
 }
 
 /* A pinned message wears the card outline (.card-outline) in the warning
-   hue, in place of a bar down its side: 3px, from --card-mark-yellow at the
+   hue, in place of a bar down its side: 2px, from --card-mark-yellow at the
    top-left corner, fading diagonally into the border. Only the outline is
    painted, over the row (the mask cuts the middle out), so the row keeps its
    own background, its hover tint and every pixel of its layout. */
@@ -1034,10 +1034,10 @@ html.dark {
   content: '';
   position: absolute;
   inset: 0;
-  padding: 3px;
+  padding: 2px;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(135deg, var(--card-mark-yellow) 0%, var(--color-border) 45%);
+  background: linear-gradient(135deg, var(--card-mark-yellow) 0%, var(--color-border) 70%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);

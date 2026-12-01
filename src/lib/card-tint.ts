@@ -55,10 +55,10 @@ const HUE: Record<RichColor, string> = {
   red: '[--card-hue:var(--card-mark-red)]',
 };
 
-// The card every chat card starts from: the page's surface in a 3px border,
+// The card every chat card starts from: the page's surface in a 2px border,
 // the width of a coloured card's outline. Task, artifact, file and notice
 // cards use it too, so every card in the chat reads as one family.
-export const PLAIN_CARD = 'border-[3px] border-border bg-background';
+export const PLAIN_CARD = 'border-2 border-border bg-background';
 
 // cardClass is the surface and outline a card with this `color` takes; one
 // with no colour ex can read gets the plain bordered card.

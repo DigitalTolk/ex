@@ -7,18 +7,18 @@ import { MessageRichAttachments } from './MessageRichAttachments';
 describe('a webhook card in a real browser', () => {
   const card = () => getComputedStyle(document.querySelector('[data-testid="message-rich-attachment"]') as HTMLElement);
 
-  it("outlines a coloured card in a 3px line that starts in its hue and fades into the border", async () => {
+  it("outlines a coloured card in a 2px line that starts in its hue and fades into the border", async () => {
     await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
     const s = card();
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
-      expect(width).toBe('3px');
+      expect(width).toBe('2px');
     }
     // The surface, then the border: from the card's mark hue (light theme
     // --card-mark-red) at the top-left corner, diagonally into the border.
     const layers = s.backgroundImage.split(/,\s*(?=linear-gradient)/);
     expect(layers).toHaveLength(2);
-    expect(layers[1]).toMatch(/^linear-gradient\(135deg, rgb\(209, 0, 63\) 0%, rgb\(\d+, \d+, \d+\) 45%\)$/);
-    expect(layers[1]).not.toContain('rgb(209, 0, 63) 45%');
+    expect(layers[1]).toMatch(/^linear-gradient\(135deg, rgb\(209, 0, 63\) 0%, rgb\(\d+, \d+, \d+\) 70%\)$/);
+    expect(layers[1]).not.toContain('rgb(209, 0, 63) 70%');
   });
 
   it("fills the status icon with the card's loud mark hue, glyph cut out", async () => {
@@ -32,7 +32,7 @@ describe('a webhook card in a real browser', () => {
   it('gives a card with no colour the ordinary border and no corner mark', async () => {
     await render(<MessageRichAttachments attachments={[{ title: 'Nightly report' }]} />);
     const s = card();
-    expect(s.borderTopWidth).toBe('3px');
+    expect(s.borderTopWidth).toBe('2px');
     expect(s.backgroundImage).toBe('none');
   });
 });
