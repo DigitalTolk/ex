@@ -189,6 +189,31 @@ func (s *TokenStoreImpl) DeleteAllRefreshTokensForUser(ctx context.Context, user
 	return nil
 }
 
+// CountRefreshTokensForUser counts the refresh tokens the user holds, rotated
+// ones included: what DeleteAllRefreshTokensForUser would delete. A COUNT
+// Query on their own GSI1 partition, so no row is read back.
+func (s *TokenStoreImpl) CountRefreshTokensForUser(ctx context.Context, userID string) (int, error) {
+	keyCond := expression.Key("GSI1PK").Equal(expression.Value(userTokenGSI1PK(userID)))
+	expr := mustExpr(expression.NewBuilder().WithKeyCondition(keyCond).Build())
+	paginator := dynamodb.NewQueryPaginator(s.Client, &dynamodb.QueryInput{
+		TableName:                 aws.String(s.Table),
+		IndexName:                 aws.String("GSI1"),
+		KeyConditionExpression:    expr.KeyCondition(),
+		ExpressionAttributeNames:  expr.Names(),
+		ExpressionAttributeValues: expr.Values(),
+		Select:                    types.SelectCount,
+	})
+	n := 0
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("store: count refresh tokens: %w", err)
+		}
+		n += int(page.Count)
+	}
+	return n, nil
+}
+
 // batchDeleteTokenKeys deletes the given PK/SK projections through deleteAll
 // (25-item chunks, UnprocessedItems drained on the shared backed-off schedule):
 // under throttling a hot partition returns deletes that were silently NOT

@@ -128,6 +128,8 @@ describe('AgentApprovalCard', () => {
     seedApproval('ap-1', { risk: 'destructive' });
     renderCard('c-1');
     const card = screen.getByTestId('agent-approval-card');
+    // A chat card in the warning outline: it waits on you.
+    expect(card).toHaveClass('card-outline', '[--card-hue:var(--card-mark-yellow)]', 'rounded-lg');
     expect(card).toHaveTextContent('gg');
     expect(card).toHaveTextContent('is waiting for your approval');
     expect(card).toHaveTextContent('destructive');

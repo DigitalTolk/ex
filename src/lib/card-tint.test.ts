@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardClass, cardTint, HUE_TEXT, QUOTE_CARD } from './card-tint';
+import { cardClass, cardTint, QUOTE_CARD } from './card-tint';
 
 describe('cardTint', () => {
   it('takes a palette name as is, and no colour as the theme default', () => {
@@ -33,18 +33,13 @@ describe('cardTint', () => {
 
   it("outlines a coloured card from its own hue, and the plain card in the theme's border", () => {
     // No fill and no side bar: .card-outline marks a corner in --card-hue.
-    expect(cardClass('danger')).toBe('card-outline [--card-hue:var(--color-rt-red)]');
-    expect(cardClass('#0a0')).toBe('card-outline [--card-hue:var(--color-rt-green)]');
+    expect(cardClass('danger')).toBe('card-outline [--card-hue:var(--card-mark-red)]');
+    expect(cardClass('#0a0')).toBe('card-outline [--card-hue:var(--card-mark-green)]');
     expect(cardClass()).toBe('border-2 border-border bg-background');
     expect(cardClass('not-a-color')).toBe('border-2 border-border bg-background');
   });
 
   it('gives a quoted message and a link preview the plain card, with no corner mark', () => {
     expect(QUOTE_CARD).toBe(cardClass());
-  });
-
-  it("colours a card's status icon in the card's hue", () => {
-    expect(HUE_TEXT.red).toBe('text-rt-red');
-    expect(Object.keys(HUE_TEXT).sort()).toEqual(['blue', 'brown', 'gray', 'green', 'orange', 'purple', 'red', 'yellow']);
   });
 });

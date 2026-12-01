@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { PageContainer } from '@/components/layout/PageContainer';
 import { SearchAdminPanel } from '@/components/admin/SearchAdminPanel';
 import { EmailAdminPanel } from '@/components/admin/EmailAdminPanel';
+import { SessionsAdminPanel } from '@/components/admin/SessionsAdminPanel';
 import { useAuth } from '@/context/AuthContext';
 import { useUpdateWorkspaceSettings, useWorkspaceSettings } from '@/hooks/useSettings';
 import { isAdmin } from '@/lib/roles';
@@ -160,6 +161,8 @@ export default function AdminPage() {
         <EmailAdminPanel />
 
         <SearchAdminPanel />
+
+        <SessionsAdminPanel />
     </PageContainer>
   );
 }

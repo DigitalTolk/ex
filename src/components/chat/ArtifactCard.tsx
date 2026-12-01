@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Download, FileText, Loader2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
+import { PLAIN_CARD } from '@/lib/card-tint';
 import type { ArtifactMarker } from '@/lib/artifact-marker';
 
 // ArtifactCard: the inline chat rendering of a published artifact marker
@@ -82,7 +83,7 @@ export function ArtifactCard({ marker }: { marker: ArtifactMarker }) {
   return (
     <div
       data-testid="artifact-card"
-      className="my-0.5 w-fit max-w-full overflow-hidden rounded-lg border bg-muted/30"
+      className={`my-0.5 w-fit max-w-full overflow-hidden rounded-lg ${PLAIN_CARD}`}
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <button
