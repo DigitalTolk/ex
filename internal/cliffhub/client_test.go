@@ -23,8 +23,6 @@ func clientTestServer(t *testing.T, h http.HandlerFunc) *Client {
 	return New(srv.URL+"/", clientTestKey)
 }
 
-func clientTestStr(s string) *string { return &s }
-
 func TestConfigured(t *testing.T) {
 	var nilClient *Client
 	if nilClient.Configured() {
@@ -44,8 +42,8 @@ func TestNotConfiguredCallsFail(t *testing.T) {
 	if _, _, _, err := c.ListSystems(ctx, ""); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("ListSystems err = %v", err)
 	}
-	if _, err := c.CreateSystem(ctx, "a@example.com", SystemInput{}); !errors.Is(err, ErrNotConfigured) {
-		t.Errorf("CreateSystem err = %v", err)
+	if _, err := c.UpdateSystem(ctx, "a@example.com", "s1", SystemInput{}); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("UpdateSystem err = %v", err)
 	}
 	if _, err := c.ScreenImage(ctx, "s1", "sc1"); !errors.Is(err, ErrNotConfigured) {
 		t.Errorf("ScreenImage err = %v", err)
@@ -122,7 +120,7 @@ func TestListSystems(t *testing.T) {
 	})
 }
 
-func TestCreateAndUpdateSystem(t *testing.T) {
+func TestUpdateSystem(t *testing.T) {
 	type seen struct {
 		method, path, actor, contentType string
 		body                             map[string]any
@@ -135,29 +133,19 @@ func TestCreateAndUpdateSystem(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	sys, err := c.CreateSystem(ctx, "a@example.com", SystemInput{Name: clientTestStr("Shop")})
+	links := []RepoLink{{Label: "api", URL: "https://git.example.com/api"}}
+	sys, err := c.UpdateSystem(ctx, "b@example.com", "s9", SystemInput{RepoLinks: &links})
 	if err != nil {
-		t.Fatalf("CreateSystem: %v", err)
+		t.Fatalf("UpdateSystem: %v", err)
 	}
 	if sys.ID != "s9" || len(sys.AgentEmployees) != 1 || sys.AgentEmployees[0].Email != "a@example.com" || sys.ThemeCSS != "x{}" {
 		t.Errorf("system = %+v", sys)
 	}
-	if got.method != http.MethodPost || got.path != "/api/ex/systems" || got.actor != "a@example.com" || got.contentType != "application/json" {
-		t.Errorf("create request = %+v", got)
-	}
-	if len(got.body) != 1 || got.body["name"] != "Shop" {
-		t.Errorf("create body = %v (only set fields are sent)", got.body)
-	}
-
-	links := []RepoLink{{Label: "api", URL: "https://git.example.com/api"}}
-	if _, err := c.UpdateSystem(ctx, "b@example.com", "s9", SystemInput{RepoLinks: &links}); err != nil {
-		t.Fatalf("UpdateSystem: %v", err)
-	}
-	if got.method != http.MethodPatch || got.path != "/api/ex/systems/s9" || got.actor != "b@example.com" {
+	if got.method != http.MethodPatch || got.path != "/api/ex/systems/s9" || got.actor != "b@example.com" || got.contentType != "application/json" {
 		t.Errorf("update request = %+v", got)
 	}
 	if _, ok := got.body["repo_links"]; !ok || len(got.body) != 1 {
-		t.Errorf("update body = %v", got.body)
+		t.Errorf("update body = %v (only set fields are sent)", got.body)
 	}
 }
 
@@ -168,7 +156,7 @@ func TestWriteErrors(t *testing.T) {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			_, _ = io.WriteString(w, `{"message":"invalid","errors":{"name":["name taken"]}}`)
 		})
-		_, err := c.CreateSystem(ctx, "a@example.com", SystemInput{})
+		_, err := c.UpdateSystem(ctx, "a@example.com", "s1", SystemInput{})
 		if err == nil || err.Error() != "cliffhub: 422 name taken" {
 			t.Fatalf("err = %v", err)
 		}
@@ -188,7 +176,7 @@ func TestWriteErrors(t *testing.T) {
 		c := clientTestServer(t, func(http.ResponseWriter, *http.Request) {
 			t.Error("nothing should be sent")
 		})
-		if _, err := c.CreateSystem(ctx, "a@example.com", SystemInput{}); err == nil || !strings.Contains(err.Error(), "encode system") {
+		if _, err := c.UpdateSystem(ctx, "a@example.com", "s1", SystemInput{}); err == nil || !strings.Contains(err.Error(), "encode system") {
 			t.Fatalf("err = %v", err)
 		}
 	})

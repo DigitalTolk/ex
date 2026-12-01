@@ -882,6 +882,16 @@
     }
   },
   {
+    "case": "row: task: no such project, do not retry",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "project_not_found",
+        "message": "task: no such project, do not retry"
+      }
+    }
+  },
+  {
     "case": "row: task: illegal state transition",
     "status": 409,
     "body": {

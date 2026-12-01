@@ -38,10 +38,10 @@ type ProjectService struct {
 }
 
 // projectUpstream is where projects really live when it is enabled
-// (CliffHubProjects): creates and edits go there first, as the caller.
+// (CliffHubProjects): edits go there first, as the caller. Projects are
+// never created there from ex.
 type projectUpstream interface {
 	Enabled() bool
-	Create(ctx context.Context, actorID string, p *model.CodingProject) error
 	Save(ctx context.Context, actorID string, p *model.CodingProject) error
 	EditURL(p *model.CodingProject) string
 	Status() ProjectSourceStatus
@@ -368,6 +368,9 @@ func (s *ProjectService) Create(ctx context.Context, caller ProjectCaller, in Pr
 	if caller.Role != model.SystemRoleAdmin {
 		return nil, apperr.Forbidden("only an admin can add a project")
 	}
+	if s.upstreamOn() {
+		return nil, fmt.Errorf("projects come from CliffHub here: add a system with a project type there and it shows up here: %w", service.ErrValidation)
+	}
 	if in.Name == nil {
 		return nil, fmt.Errorf("project: name required: %w", service.ErrValidation)
 	}
@@ -379,17 +382,6 @@ func (s *ProjectService) Create(ctx context.Context, caller ProjectCaller, in Pr
 	p.Key = ProjectKey(p.Name)
 	if p.Key == "" {
 		return nil, fmt.Errorf("project: name needs at least one letter or digit: %w", service.ErrValidation)
-	}
-	if s.upstreamOn() {
-		// Refuse a taken key before CliffHub gets a system it would orphan.
-		if _, err := s.store.GetProject(ctx, p.Key); err == nil {
-			return nil, fmt.Errorf("project %q already exists: %w", p.Key, service.ErrAlreadyExists)
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return nil, err
-		}
-		if err := s.upstream.Create(ctx, caller.ID, p); err != nil {
-			return nil, err
-		}
 	}
 	if err := s.store.CreateProject(ctx, p); err != nil {
 		if errors.Is(err, store.ErrAlreadyExists) {
@@ -413,15 +405,10 @@ func (s *ProjectService) Update(ctx context.Context, caller ProjectCaller, key s
 	}
 	// A linked project's name, repos, links and notes are CliffHub's: they
 	// are edited there (ex only ever adds to CliffHub, never overwrites).
-	// The theme still goes through below. A project not linked yet is moved
-	// into CliffHub by this save.
-	if s.upstreamOn() && !sameSyncedFields(&before, p) {
-		if before.SystemID != "" {
-			return nil, fmt.Errorf("project %q is edited in CliffHub: open it there to change its details: %w", key, service.ErrValidation)
-		}
-		if err := s.upstream.Save(ctx, caller.ID, p); err != nil {
-			return nil, err
-		}
+	// The theme still goes through below. A project with no system stays in
+	// ex alone.
+	if s.upstreamOn() && before.SystemID != "" && !sameSyncedFields(&before, p) {
+		return nil, fmt.Errorf("project %q is edited in CliffHub: open it there to change its details: %w", key, service.ErrValidation)
 	}
 	if err := s.applyTheme(ctx, caller, p, in); err != nil {
 		return nil, err

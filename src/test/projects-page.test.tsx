@@ -171,7 +171,8 @@ describe('ProjectsPage: who may add a project', () => {
     mockApiFetch.mockImplementation(async (path) => (path === '/api/v1/projects' ? { projects: projects() } : {}));
     renderPage();
     expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    // The button waits for the source answer: projects are ex's own here.
+    fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
     expect(screen.getByTestId('project-create-form')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
   });
@@ -206,7 +207,7 @@ describe('ProjectsPage: projects from CliffHub', () => {
     );
     renderPage();
     const bar = await screen.findByTestId('project-source');
-    expect(bar).toHaveTextContent('Projects are CliffHub systems.');
+    expect(bar).toHaveTextContent('Projects are CliffHub systems, added and removed there.');
     expect(await within(bar).findByText('Synced 5 minutes ago')).toBeInTheDocument();
     expect(within(bar).getByRole('link', { name: /Open CliffHub/ })).toHaveAttribute(
       'href',
@@ -268,11 +269,27 @@ describe('ProjectsPage: projects from CliffHub', () => {
     );
     renderPage();
     const bar = await screen.findByTestId('project-source');
-    expect(await screen.findByTestId('projects-empty')).toBeInTheDocument();
+    expect(await screen.findByTestId('projects-empty')).toHaveTextContent(
+      'No projects yet. Add a system with a project type in CliffHub and it shows up here.',
+    );
     expect(bar).not.toHaveTextContent('Synced');
     expect(within(bar).queryByRole('alert')).not.toBeInTheDocument();
     expect(within(bar).queryByRole('link')).not.toBeInTheDocument();
     expect(within(bar).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+  });
+
+  it('offers even an admin no way to add a project: they are added in CliffHub', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', newURL: 'https://cliffhub.example.com/systems', lastSyncAt: minutesAgo(5) }),
+      () => projects(),
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(within(bar).getByRole('link', { name: /Open CliffHub/ })).toHaveAttribute('href', 'https://cliffhub.example.com/systems');
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('project-create-form')).not.toBeInTheDocument();
   });
 
   it('shows no bar when projects are ex\'s own', async () => {

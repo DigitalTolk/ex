@@ -26,7 +26,7 @@ type upsFakeUpstream struct {
 	syncRes *ProjectSyncResult
 	syncErr error
 
-	createErr, saveErr, saveScreenErr, deleteScreenErr, saveThemeErr error
+	saveErr, saveScreenErr, deleteScreenErr, saveThemeErr error
 
 	// screenID is the ID CliffHub picks for a new screen ("" keeps ex's).
 	screenID string
@@ -36,7 +36,6 @@ type upsFakeUpstream struct {
 	listErr error
 
 	calls      []string
-	created    []model.CodingProject
 	saved      []model.CodingProject
 	syncForced []bool
 	themes     []string // "css|filename"
@@ -68,18 +67,6 @@ func (u *upsFakeUpstream) callCount(call string) int {
 }
 
 func (u *upsFakeUpstream) Enabled() bool { return u.enabled }
-
-func (u *upsFakeUpstream) Create(_ context.Context, actorID string, p *model.CodingProject) error {
-	u.record("create:" + actorID)
-	if u.createErr != nil {
-		return u.createErr
-	}
-	p.SystemID = "sys-" + p.Key
-	u.mu.Lock()
-	u.created = append(u.created, *p)
-	u.mu.Unlock()
-	return nil
-}
 
 func (u *upsFakeUpstream) Save(_ context.Context, actorID string, p *model.CodingProject) error {
 	u.record("save:" + actorID)
@@ -313,25 +300,21 @@ func TestUps_ProjectListSkipsArchivedAndCarriesEditURL(t *testing.T) {
 
 // ---------------------------------------------------------------- create
 
-func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
+func TestUps_ProjectCreateRefusedWhileCliffHubIsOn(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("registers in CliffHub, then caches the linked project", func(t *testing.T) {
+	t.Run("an admin is pointed at CliffHub and nothing is stored", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
-		p, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Booking Portal"), Instructions: sp("  run make dev  ")})
-		if err != nil {
-			t.Fatal(err)
+		_, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Booking Portal"), Instructions: sp("run make dev")})
+		if !errors.Is(err, service.ErrValidation) || !strings.Contains(err.Error(), "projects come from CliffHub here") {
+			t.Fatalf("want the CliffHub refusal, got %v", err)
 		}
-		if up.callCount("create:u-admin") != 1 || len(up.created) != 1 || up.created[0].Key != "booking-portal" || up.created[0].Instructions != "run make dev" {
-			t.Fatalf("CliffHub must receive the new project as the caller: calls=%v created=%+v", up.calls, up.created)
-		}
-		stored, _ := f.store.GetProject(ctx, "booking-portal")
-		if p.SystemID != "sys-booking-portal" || stored.SystemID != "sys-booking-portal" {
-			t.Fatalf("the cached project must carry its CliffHub system: %+v", stored)
+		if len(up.calls) != 0 || len(f.store.projects) != 0 || len(f.pub.events) != 0 {
+			t.Fatalf("a refused create must change nothing: calls %v", up.calls)
 		}
 	})
 
-	t.Run("a member is refused before CliffHub sees it", func(t *testing.T) {
+	t.Run("a member is refused as forbidden first", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, service.ErrForbidden) {
 			t.Fatalf("member create: want forbidden, got %v", err)
@@ -341,57 +324,47 @@ func TestUps_ProjectCreateGoesUpstreamFirst(t *testing.T) {
 		}
 	})
 
-	t.Run("a taken key is refused before CliffHub sees it", func(t *testing.T) {
+	t.Run("the refusal comes before any store read or input check", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		f.upsLinked("acme", "Acme")
-		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("ACME")}); !errors.Is(err, service.ErrAlreadyExists) {
-			t.Fatalf("want already exists, got %v", err)
+		f.svc.store = &upsGetFailStore{memProjectStore: f.store, getErr: errors.New("dynamo throttled")}
+		long := strings.Repeat("i", model.ProjectInstructionsMaxLen+1)
+		for name, in := range map[string]ProjectInput{
+			"taken key":         {Name: sp("ACME")},
+			"no name":           {},
+			"long instructions": {Name: sp("Fresh"), Instructions: &long},
+		} {
+			if _, err := f.svc.Create(ctx, f.admin, in); !errors.Is(err, service.ErrValidation) || !strings.Contains(err.Error(), "projects come from CliffHub here") {
+				t.Fatalf("%s: want the CliffHub refusal, got %v", name, err)
+			}
 		}
-		if up.callCount("create:u-admin") != 0 {
-			t.Fatal("CliffHub must not get a system it would orphan")
-		}
-	})
-
-	t.Run("a store read failure stops the create", func(t *testing.T) {
-		f, up := upsProjectFixture(t)
-		boom := errors.New("dynamo throttled")
-		f.svc.store = &upsGetFailStore{memProjectStore: f.store, getErr: boom}
-		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, boom) {
-			t.Fatalf("want the read failure surfaced, got %v", err)
-		}
-		if up.callCount("create:u-admin") != 0 || len(f.store.projects) != 0 {
-			t.Fatal("nothing may be created when the key check fails")
+		if len(up.calls) != 0 || len(f.store.projects) != 1 || f.store.projects["acme"].Name != "Acme" {
+			t.Fatalf("nothing may be created or changed: calls %v", up.calls)
 		}
 	})
 
-	t.Run("a CliffHub refusal creates nothing", func(t *testing.T) {
-		f, up := upsProjectFixture(t)
-		up.createErr = errUpsUpstream
-		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, errUpsUpstream) {
-			t.Fatalf("want the CliffHub refusal surfaced, got %v", err)
-		}
-		if len(f.store.projects) != 0 || len(f.pub.events) != 0 {
-			t.Fatal("a refused create must leave no project and publish nothing")
-		}
-	})
-
-	t.Run("a disabled upstream is never asked", func(t *testing.T) {
+	t.Run("a disabled upstream lets an admin create in ex", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		up.enabled = false
 		p, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")})
 		if err != nil || p.SystemID != "" || len(up.calls) != 0 {
 			t.Fatalf("create = %+v, %v; calls %v", p, err, up.calls)
 		}
+		if _, err := f.store.GetProject(ctx, "fresh"); err != nil {
+			t.Fatalf("the project must be stored: %v", err)
+		}
 	})
 
-	t.Run("instructions are capped", func(t *testing.T) {
+	t.Run("instructions are capped with the upstream off", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
+		up.enabled = false
 		long := strings.Repeat("i", model.ProjectInstructionsMaxLen+1)
-		if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh"), Instructions: &long}); !errors.Is(err, service.ErrValidation) {
-			t.Fatalf("over-long instructions: want validation, got %v", err)
+		_, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh"), Instructions: &long})
+		if !errors.Is(err, service.ErrValidation) || strings.Contains(err.Error(), "CliffHub") {
+			t.Fatalf("over-long instructions: want the length refusal, got %v", err)
 		}
-		if len(up.calls) != 0 {
-			t.Fatal("an invalid create must not reach CliffHub")
+		if len(up.calls) != 0 || len(f.store.projects) != 0 {
+			t.Fatal("an invalid create stores nothing")
 		}
 	})
 }
@@ -442,31 +415,24 @@ func TestUps_ProjectUpdateLinkedAndUnlinked(t *testing.T) {
 		}
 	})
 
-	t.Run("an unlinked project moves into CliffHub on save", func(t *testing.T) {
+	t.Run("an unlinked project is saved in ex alone", func(t *testing.T) {
 		f, up := upsProjectFixture(t)
 		f.store.projects["local"] = &model.CodingProject{Key: "local", Name: "Local", CreatedBy: f.alice.ID}
+		// CliffHub would refuse a write: proof that none is attempted.
+		up.saveErr = errUpsUpstream
 		p, err := f.svc.Update(ctx, f.alice, "local", ProjectInput{Name: sp("Local Two"), Instructions: sp("make test")})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(up.saved) != 1 || up.saved[0].Name != "Local Two" || up.saved[0].Instructions != "make test" || up.callCount("save:u-alice") != 1 {
-			t.Fatalf("CliffHub must receive the edited project as the caller: %+v", up.saved)
+		if len(up.calls) != 0 || len(up.saved) != 0 {
+			t.Fatalf("an unlinked project must never be written to CliffHub: %v", up.calls)
 		}
 		stored, _ := f.store.GetProject(ctx, "local")
-		if p.Name != "Local Two" || stored.Name != "Local Two" || stored.Instructions != "make test" {
-			t.Fatalf("the save must be cached: %+v", stored)
+		if p.Name != "Local Two" || stored.Name != "Local Two" || stored.Instructions != "make test" || stored.SystemID != "" {
+			t.Fatalf("the save must be stored, still unlinked: %+v", stored)
 		}
-	})
-
-	t.Run("a CliffHub refusal leaves the cache alone", func(t *testing.T) {
-		f, up := upsProjectFixture(t)
-		f.store.projects["local"] = &model.CodingProject{Key: "local", Name: "Local", CreatedBy: f.alice.ID}
-		up.saveErr = errUpsUpstream
-		if _, err := f.svc.Update(ctx, f.alice, "local", ProjectInput{Name: sp("Local Two")}); !errors.Is(err, errUpsUpstream) {
-			t.Fatalf("want the CliffHub refusal surfaced, got %v", err)
-		}
-		if stored, _ := f.store.GetProject(ctx, "local"); stored.Name != "Local" {
-			t.Fatalf("a refused save must not change the cache: %+v", stored)
+		if len(f.pub.events) != 1 || f.pub.events[0] != events.EventProjectChanged {
+			t.Fatalf("the save must publish project.changed: %v", f.pub.events)
 		}
 	})
 

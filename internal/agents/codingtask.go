@@ -36,8 +36,12 @@ var (
 	ErrTaskAgent      = errors.New("task: the coding agent is not available")
 	ErrNotTaskRun     = errors.New("task: this run is not bound to a coding task")
 	// ErrProjectUnknown: a new project needs its repos — the agent must ask
-	// the requester which GitLab repositories make up the product.
+	// the requester which GitLab repositories make up the product. Only
+	// while projects are ex's own.
 	ErrProjectUnknown = errors.New("task: unknown project — its repositories are needed")
+	// ErrProjectNotInCliffHub: with CliffHub on, a project ex doesn't have
+	// is added there, never by a task: the agent relays this, no retry.
+	ErrProjectNotInCliffHub = errors.New("task: no such project, do not retry")
 	// ErrStaleTask: the task's state changed concurrently (the store's
 	// conditional write lost), re-exported so callers needn't import store.
 	ErrStaleTask = store.ErrStaleTask
@@ -366,9 +370,13 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 			}
 		}
 	case errors.Is(err, store.ErrNotFound):
+		// With CliffHub on, projects are its systems and are added there.
+		if s.upstream != nil && s.upstream.Enabled() {
+			return nil, fmt.Errorf("%w: no project %q exists. Projects come from CliffHub here: tell the requester to add it there as a system with a project type (and its repos), then ask again", ErrProjectNotInCliffHub, name)
+		}
 		// Only an admin adds a project (the Projects page rule), here too.
 		if requester.SystemRole != model.SystemRoleAdmin {
-			return nil, fmt.Errorf("%w: no project %q exists yet and only an admin can add one. Tell the requester to ask an admin to add it (in CliffHub, a system with a project type)", ErrNoDevAccess, name)
+			return nil, fmt.Errorf("%w: no project %q exists yet and only an admin can add one. Tell the requester to ask an admin to add it on the Projects page", ErrNoDevAccess, name)
 		}
 		if len(repos) == 0 {
 			return nil, fmt.Errorf("%w: %q — ask the requester which GitLab repos (frontend, backend, …) make up it and pass them as repos", ErrProjectUnknown, name)
@@ -382,13 +390,6 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 		}
 		for _, r := range repos {
 			proj.Repos = append(proj.Repos, model.ProjectRepo{Path: r.Path, Role: r.Role})
-		}
-		// Projects live in CliffHub when it is on: register the system
-		// before anything else happens, so a refusal changes nothing.
-		if !in.Check && s.upstream != nil && s.upstream.Enabled() {
-			if err := s.upstream.Create(ctx, requester.ID, proj); err != nil {
-				return nil, fmt.Errorf("task: register project %q in CliffHub: %w", name, err)
-			}
 		}
 		projectCreated = true
 	default:

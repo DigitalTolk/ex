@@ -14,27 +14,23 @@ import (
 	"github.com/DigitalTolk/ex/internal/store"
 )
 
-func TestCliffHub_CreateRegistersSystem(t *testing.T) {
+func TestCliffHub_SaveRefusalIsValidation(t *testing.T) {
+	ctx := context.Background()
 	f := newChpFixture(t)
-	f.s.etag = "stale"
-	p := &model.CodingProject{Key: "shop", Name: "Shop", Description: " Sells ", Links: []model.ProjectLink{{Label: "Figma", URL: "https://figma.example.com"}}}
-	if err := f.s.Create(context.Background(), "u-alice", p); err != nil {
-		t.Fatal(err)
-	}
-	w := f.c.writesOf("create")
-	if len(w) != 1 || w[0].actor != "alice@example.com" || *w[0].in.Name != "Shop" || *w[0].in.Description != "Sells" || *w[0].in.ProjectType != "frontend" {
-		t.Fatalf("create input: %+v", w)
-	}
-	if p.SystemID != "sys-new-1" || p.Description != "Sells" || f.s.etag != "" || f.s.cached("sys-new-1").Name != "Shop" {
-		t.Fatalf("the system is copied back and cached: %+v", p)
-	}
+	f.c.systems = []cliffhub.System{{ID: "sys-1", Name: "Shop", ProjectType: "frontend", IsActive: true}}
+	f.sync(t, false)
 
 	// Someone CliffHub has no employee for, with no fallback: refused as a
-	// validation error the Projects page can show.
-	f.c.fail = chpFailOn("create", "", &cliffhub.Error{Status: 422, Code: "unknown_actor", Message: "who?"})
-	err := f.s.Create(context.Background(), "u-bob", &model.CodingProject{Name: "Other"})
+	// validation error the Projects page can show, and p keeps its values.
+	p := f.project(t, "shop")
+	p.Description = "Sells"
+	f.c.fail = chpFailOn("update", "", &cliffhub.Error{Status: 422, Code: "unknown_actor", Message: "who?"})
+	err := f.s.Save(ctx, "u-bob", p)
 	if !errors.Is(err, service.ErrValidation) || !strings.Contains(err.Error(), "who?") {
 		t.Fatalf("unknown actor: %v", err)
+	}
+	if p.SystemID != "sys-1" || p.Description != "Sells" || f.s.cached("sys-1").Description != "" {
+		t.Fatalf("a refused save changes neither p nor the cache: %+v", p)
 	}
 }
 
@@ -105,9 +101,11 @@ func TestCliffHub_SaveAppendsOnly(t *testing.T) {
 func TestCliffHub_SaveUnlinkedAndUncached(t *testing.T) {
 	ctx := context.Background()
 	f := newChpFixture(t)
-	p := &model.CodingProject{Key: "new", Name: "New"}
-	if err := f.s.Save(ctx, "u-alice", p); err != nil || p.SystemID == "" || len(f.c.writesOf("create")) != 1 {
-		t.Fatalf("an unlinked project is created: %v %+v", err, p)
+	// A project with no system stays in ex alone: Save sends nothing, reads
+	// nothing and leaves it unlinked (systems are added in CliffHub only).
+	p := &model.CodingProject{Key: "new", Name: "New", Description: "d", Repos: []model.ProjectRepo{{Path: "grp/new", Role: "backend"}}}
+	if err := f.s.Save(ctx, "u-alice", p); err != nil || p.SystemID != "" || p.Description != "d" || len(f.c.writes) != 0 || len(f.c.listCalls) != 0 {
+		t.Fatalf("an unlinked project is not written to CliffHub: %v %+v writes=%+v lists=%v", err, p, f.c.writes, f.c.listCalls)
 	}
 
 	// Linked to a system the cache does not have: the list is read afresh.

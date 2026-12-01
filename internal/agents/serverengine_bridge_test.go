@@ -434,6 +434,13 @@ func TestBridgeTools_Success(t *testing.T) {
 	if !isErr || !strings.Contains(out, "unknown product 'X'") || !strings.Contains(out, "ask_user") {
 		t.Fatalf("create_coding_task unknown project: %v %q", isErr, out)
 	}
+	// A project CliffHub lacks is relayed as final: no collecting repos to retry.
+	h.respond(404, `{"error":{"code":"project_not_found","message":"no project \"X\" exists. Projects come from CliffHub here"}}`)
+	out, isErr = h.call(t, "create_coding_task", `{"project":"X","title":"t","goal":"g"}`)
+	if !isErr || !strings.Contains(out, "Projects come from CliffHub here") || strings.Contains(out, "ask_user") ||
+		!strings.Contains(out, "[retryable=false]") {
+		t.Fatalf("create_coding_task project not in CliffHub: %v %q", isErr, out)
+	}
 
 	// set_state
 	h.respond(200, `{}`)

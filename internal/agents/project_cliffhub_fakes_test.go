@@ -141,18 +141,6 @@ func chpResponse(sys cliffhub.System) *cliffhub.System {
 	return &out
 }
 
-func (c *chpClient) CreateSystem(_ context.Context, actor string, in cliffhub.SystemInput) (*cliffhub.System, error) {
-	c.writes = append(c.writes, chpWrite{op: "create", actor: actor, in: chpClone(in)})
-	if err := c.err("create", actor); err != nil {
-		return nil, err
-	}
-	c.n++
-	sys := cliffhub.System{ID: fmt.Sprintf("sys-new-%d", c.n), IsActive: true, AgentEmails: []string{actor}}
-	chpApplyInput(&sys, in)
-	c.systems = append(c.systems, sys)
-	return chpResponse(sys), nil
-}
-
 func (c *chpClient) UpdateSystem(_ context.Context, actor, id string, in cliffhub.SystemInput) (*cliffhub.System, error) {
 	c.writes = append(c.writes, chpWrite{op: "update", actor: actor, id: id, in: chpClone(in)})
 	if err := c.err("update", actor); err != nil {

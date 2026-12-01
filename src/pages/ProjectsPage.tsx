@@ -30,8 +30,11 @@ export default function ProjectsPage() {
   const { data: projects, isLoading } = useProjects();
   const { data: source } = useProjectSource();
   const [creating, setCreating] = useState(false);
-  // Only an admin adds a project (the server refuses anyone else too).
+  // Only an admin adds a project (the server refuses anyone else too), and
+  // only while projects are ex's own: with CliffHub on they are its systems,
+  // added and removed there. Null means the source answered "ex's own".
   const isAdmin = useAuth().user?.systemRole === 'admin';
+  const canAdd = isAdmin && source === null;
   const all = projects ?? [];
 
   return (
@@ -39,7 +42,7 @@ export default function ProjectsPage() {
       title="Projects"
       description="Your products and what they look like. The design agent copies these screenshots and notes so mockups match the real app — pick a project in chat with /."
       actions={
-        isAdmin &&
+        canAdd &&
         !creating && (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" />
@@ -66,7 +69,11 @@ export default function ProjectsPage() {
       {!isLoading && all.length === 0 && !creating && (
         <div className="py-12 text-center text-muted-foreground" data-testid="projects-empty">
           <FolderKanban className="mx-auto mb-3 h-8 w-8" aria-hidden="true" />
-          <p>No projects yet. Add one, upload a few screenshots of its main pages, and the design agent can mock up changes that look like it.</p>
+          <p>
+            {source
+              ? 'No projects yet. Add a system with a project type in CliffHub and it shows up here.'
+              : 'No projects yet. Add one, upload a few screenshots of its main pages, and the design agent can mock up changes that look like it.'}
+          </p>
         </div>
       )}
 
@@ -92,7 +99,7 @@ function SourceBar({ source }: { source: ProjectSource }) {
       data-testid="project-source"
     >
       <p className="min-w-0 flex-1 text-muted-foreground">
-        Projects are CliffHub systems. Changes made here are saved to CliffHub too.
+        Projects are CliffHub systems, added and removed there. Screens and themes added to them here are saved to CliffHub too.
         {source.lastError ? (
           <span className="block text-destructive" role="alert">
             Last sync failed: {source.lastError}

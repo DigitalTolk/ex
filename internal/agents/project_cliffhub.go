@@ -54,8 +54,9 @@ type CliffHubProjects struct {
 	systems    []cliffhub.System
 	lastSyncAt time.Time
 	lastErr    string
-	// pushErrs remembers the last failure to move each local-only project
-	// into CliffHub, so a sync logs a failure once rather than every minute.
+	// pushErrs remembers the last failure to link each local-only project to
+	// its CliffHub system, so a sync logs a failure once rather than every
+	// minute.
 	pushErrs map[string]string
 }
 
@@ -63,7 +64,6 @@ type CliffHubProjects struct {
 type systemsClient interface {
 	Configured() bool
 	ListSystems(ctx context.Context, etag string) ([]cliffhub.System, string, bool, error)
-	CreateSystem(ctx context.Context, actorEmail string, in cliffhub.SystemInput) (*cliffhub.System, error)
 	UpdateSystem(ctx context.Context, actorEmail, id string, in cliffhub.SystemInput) (*cliffhub.System, error)
 	ScreenImage(ctx context.Context, systemID, screenID string) ([]byte, error)
 	CreateScreen(ctx context.Context, actorEmail, systemID string, in cliffhub.ScreenInput, image []byte) (*cliffhub.Screen, error)
@@ -159,14 +159,13 @@ type ProjectSyncResult struct {
 	Updated   []string `json:"updated"`
 	Linked    []string `json:"linked"`
 	Archived  []string `json:"archived"`
-	Pushed    []string `json:"pushed"`
 	Unchanged int      `json:"unchanged"`
 	// NotModified: CliffHub answered 304 and the cache already matched.
 	NotModified bool `json:"notModified"`
 }
 
 func (r *ProjectSyncResult) changed() bool {
-	return len(r.Created)+len(r.Updated)+len(r.Linked)+len(r.Archived)+len(r.Pushed) > 0
+	return len(r.Created)+len(r.Updated)+len(r.Linked)+len(r.Archived) > 0
 }
 
 // RunSync syncs at once, then every interval until ctx ends.
@@ -195,7 +194,7 @@ func (s *CliffHubProjects) syncOnce(ctx context.Context, force bool) {
 		slog.WarnContext(ctx, "cliffhub project sync failed", "error", err)
 	case res.changed():
 		slog.InfoContext(ctx, "cliffhub project sync", "created", res.Created, "updated", res.Updated,
-			"linked", res.Linked, "archived", res.Archived, "pushed", res.Pushed, "unchanged", res.Unchanged)
+			"linked", res.Linked, "archived", res.Archived, "unchanged", res.Unchanged)
 	}
 }
 
@@ -236,7 +235,7 @@ func (s *CliffHubProjects) Sync(ctx context.Context, force bool) (*ProjectSyncRe
 // fetched says the list is fresh from CliffHub: only then are screens and
 // themes compared (a 304 means none of them changed).
 func (s *CliffHubProjects) reconcile(ctx context.Context, systems []cliffhub.System, fetched bool) (*ProjectSyncResult, error) {
-	res := &ProjectSyncResult{Created: []string{}, Updated: []string{}, Linked: []string{}, Archived: []string{}, Pushed: []string{}}
+	res := &ProjectSyncResult{Created: []string{}, Updated: []string{}, Linked: []string{}, Archived: []string{}}
 	projects, err := s.store.ListProjects(ctx)
 	if err != nil {
 		return nil, err
@@ -257,7 +256,7 @@ func (s *CliffHubProjects) reconcile(ctx context.Context, systems []cliffhub.Sys
 	type refsWork struct {
 		p     *model.CodingProject
 		sys   cliffhub.System
-		fresh bool // just linked or moved: ex's own references go to CliffHub
+		fresh bool // just linked: ex's own references go to CliffHub
 	}
 	var refs []refsWork
 	seen := map[string]bool{}
@@ -344,28 +343,9 @@ func (s *CliffHubProjects) reconcile(ctx context.Context, systems []cliffhub.Sys
 		}
 	}
 
-	// Projects ex has that CliffHub has no system for move into CliffHub,
-	// created as the person who made them.
-	for _, p := range unlinked {
-		if p.Archived {
-			continue
-		}
-		next := *p
-		if err := s.createSystemLocked(ctx, firstNonEmpty(p.CreatedBy, p.UpdatedBy), &next); err != nil {
-			if s.pushErrs[p.Key] != err.Error() {
-				slog.WarnContext(ctx, "cliffhub: could not move project into CliffHub", "project", p.Key, "error", err)
-				s.pushErrs[p.Key] = err.Error()
-			}
-			continue
-		}
-		delete(s.pushErrs, p.Key)
-		next.UpdatedAt = s.now()
-		if err := s.store.UpdateProject(ctx, &next); err != nil {
-			return nil, err
-		}
-		res.Pushed = append(res.Pushed, p.Key)
-		refs = append(refs, refsWork{&next, s.cached(next.SystemID), true})
-	}
+	// Projects ex has that CliffHub has no system for stay ex-only: systems
+	// are added in CliffHub, never from ex. One gets linked above once a
+	// system with its name exists.
 
 	// Screens and themes. A failure here is logged and retried on the next
 	// full sync: the project rows above are already right.
@@ -375,7 +355,7 @@ func (s *CliffHubProjects) reconcile(ctx context.Context, systems []cliffhub.Sys
 			slog.WarnContext(ctx, "cliffhub: screens or theme not synced", "project", w.p.Key, "error", err)
 		}
 		if changed && !contains(res.Created, w.p.Key) && !contains(res.Updated, w.p.Key) &&
-			!contains(res.Linked, w.p.Key) && !contains(res.Pushed, w.p.Key) {
+			!contains(res.Linked, w.p.Key) {
 			res.Updated = append(res.Updated, w.p.Key)
 			res.Unchanged--
 		}
@@ -404,7 +384,7 @@ func contains(list []string, v string) bool {
 }
 
 // syncRefs brings a project's screens and theme in line with its system.
-// fresh (a project just linked or moved into CliffHub) first sends ex's own
+// fresh (a project just linked to its system) first sends ex's own
 // theme to a system that has none. Screens ex has and CliffHub never had
 // (no source hash) always go to CliffHub rather than being dropped.
 func (s *CliffHubProjects) syncRefs(ctx context.Context, p *model.CodingProject, sys cliffhub.System, fresh bool) (bool, error) {
@@ -756,39 +736,17 @@ func parseTimeOr(raw string, def time.Time) time.Time {
 	return def
 }
 
-// Create registers p as a new CliffHub system, acting as actorID, and copies
-// what CliffHub stored back onto p (SystemID included). The caller then
-// writes p to the cache.
-func (s *CliffHubProjects) Create(ctx context.Context, actorID string, p *model.CodingProject) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.createSystemLocked(ctx, actorID, p)
-}
-
-func (s *CliffHubProjects) createSystemLocked(ctx context.Context, actorID string, p *model.CodingProject) error {
-	var sys *cliffhub.System
-	if err := s.asActor(ctx, actorID, func(email string) (err error) {
-		sys, err = s.client.CreateSystem(ctx, email, s.newSystemInput(p))
-		return err
-	}); err != nil {
-		return err
-	}
-	s.remember(*sys)
-	applySystem(p, *sys)
-	return nil
-}
-
 // Save adds what p knows and its system lacks (new repos, a learned default
 // branch, a missing description, …) to CliffHub, acting as actorID, and
 // copies the result back onto p. It never removes or overwrites anything
-// CliffHub holds: see appendOnlyPatch. A project not linked yet is created
-// in CliffHub instead.
+// CliffHub holds: see appendOnlyPatch. A project not linked to a system
+// stays in ex alone: systems are added in CliffHub, never from ex.
 func (s *CliffHubProjects) Save(ctx context.Context, actorID string, p *model.CodingProject) error {
+	if p.SystemID == "" {
+		return nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if p.SystemID == "" {
-		return s.createSystemLocked(ctx, actorID, p)
-	}
 	current, err := s.current(ctx, p.SystemID)
 	if err != nil {
 		return err
@@ -1051,14 +1009,6 @@ func repoPathOf(raw string) string {
 		return ""
 	}
 	return path
-}
-
-// newSystemInput is a new system for p: everything ex knows about it.
-func (s *CliffHubProjects) newSystemInput(p *model.CodingProject) cliffhub.SystemInput {
-	in, _ := s.appendOnlyPatch(p, cliffhub.System{})
-	name := p.Name
-	in.Name = &name
-	return in
 }
 
 // appendOnlyPatch is the update that adds what p has and sys lacks, and

@@ -102,7 +102,7 @@ type Link struct {
 	URL   string `json:"url"`
 }
 
-// SystemInput is a create or a partial update: only the fields that are set
+// SystemInput is a partial update: only the fields that are set
 // are sent, and CliffHub leaves every other field as it is. A list replaces
 // the system's list, so callers send the current list with their additions.
 type SystemInput struct {
@@ -190,11 +190,6 @@ func (c *Client) ListSystems(ctx context.Context, etag string) (systems []System
 		return nil, "", false, fmt.Errorf("cliffhub: decode systems: %w", err)
 	}
 	return out.Data, resp.Header.Get("ETag"), false, nil
-}
-
-// CreateSystem creates a system as actorEmail, who becomes its owner.
-func (c *Client) CreateSystem(ctx context.Context, actorEmail string, in SystemInput) (*System, error) {
-	return c.write(ctx, http.MethodPost, "/api/ex/systems", actorEmail, in)
 }
 
 // UpdateSystem replaces a system's ex fields as actorEmail.

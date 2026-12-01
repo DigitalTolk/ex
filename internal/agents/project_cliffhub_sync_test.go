@@ -221,7 +221,7 @@ func TestCliffHub_SyncLinksByNameAppendOnly(t *testing.T) {
 	f.c.images["scr-1"] = []byte("home")
 
 	res := f.sync(t, false)
-	if !slices.Equal(res.Linked, []string{"booking"}) || len(res.Created)+len(res.Pushed) != 0 {
+	if !slices.Equal(res.Linked, []string{"booking"}) || len(res.Created) != 0 {
 		t.Fatalf("result: %+v", res)
 	}
 	ups := f.c.writesOf("update")
@@ -267,12 +267,12 @@ func TestCliffHub_SyncLinkRefusedIsRetried(t *testing.T) {
 
 	for range 2 {
 		res := f.sync(t, true)
-		if len(res.Linked)+len(res.Pushed)+len(res.Created) != 0 {
+		if len(res.Linked)+len(res.Created) != 0 {
 			t.Fatalf("a refused link leaves the project alone: %+v", res)
 		}
 	}
-	if f.project(t, "shop").SystemID != "" || len(f.c.writesOf("create")) != 0 {
-		t.Fatal("refused link: no system id, and no second system is created")
+	if f.project(t, "shop").SystemID != "" || len(f.c.writes) != 2 {
+		t.Fatalf("refused link: no system id, and nothing but the two link attempts goes out: %+v", f.c.writes)
 	}
 	if !strings.Contains(f.s.pushErrs["shop"], "nope") || len(f.c.writesOf("update")) != 2 {
 		t.Fatalf("the failure is remembered and retried: %v", f.s.pushErrs)
@@ -369,7 +369,7 @@ func TestCliffHub_SyncArchiveFailure(t *testing.T) {
 	}
 }
 
-func TestCliffHub_SyncPushesLocalProjects(t *testing.T) {
+func TestCliffHub_SyncLeavesLocalProjectsExOnly(t *testing.T) {
 	f := newChpFixture(t)
 	f.c.systems = []cliffhub.System{{ID: "sys-1", Name: "Other", ProjectType: "backend", IsActive: true}}
 	f.st.projects["ex-only"] = &model.CodingProject{Key: "ex-only", Name: "Ex Only", UpdatedBy: "u-bob",
@@ -383,73 +383,67 @@ func TestCliffHub_SyncPushesLocalProjects(t *testing.T) {
 			AttachmentID: "att-1", UploadedBy: "u-alice", CreatedAt: chpNow, UpdatedAt: chpNow},
 	}
 
+	// CliffHub has no system with their names: ex never creates one, so both
+	// stay ex-only and nothing at all is written to CliffHub.
+	for _, force := range []bool{false, true} {
+		res := f.sync(t, force)
+		if len(res.Linked)+len(res.Updated)+len(res.Archived) != 0 || contains(res.Created, "ex-only") || contains(res.Created, "retired") {
+			t.Fatalf("an unlinked project is left alone: %+v", res)
+		}
+	}
+	if len(f.c.writes) != 0 {
+		t.Fatalf("no system, screen or theme goes to CliffHub for an unlinked project: %+v", f.c.writes)
+	}
+	if p := f.project(t, "ex-only"); p.SystemID != "" || p.Archived || len(p.Repos) != 1 {
+		t.Fatalf("the ex-only row is unchanged: %+v", p)
+	}
+	if f.project(t, "retired").SystemID != "" || f.st.screens["ex-only"]["local-1"] == nil ||
+		!f.img.has("att-1", model.ScreenAttachmentRef("local-1")) || f.st.themes["ex-only"] == nil {
+		t.Fatal("the local screens, references and theme stay as they were")
+	}
+
+	// Once a system with its name is added in CliffHub, the next sync links
+	// it, and ex's own repos, theme and screen go to that system.
+	f.c.systems = append(f.c.systems, cliffhub.System{ID: "sys-2", Name: "Ex Only", ProjectType: "backend", IsActive: true})
 	res := f.sync(t, false)
-	if !slices.Equal(res.Pushed, []string{"ex-only"}) || len(res.Updated) != 0 {
+	if !slices.Equal(res.Linked, []string{"ex-only"}) || len(res.Updated) != 0 {
 		t.Fatalf("result: %+v", res)
 	}
-	creates := f.c.writesOf("create")
-	if len(creates) != 1 || creates[0].actor != "bob@example.com" || *creates[0].in.Name != "Ex Only" || *creates[0].in.ProjectType != "infra" {
-		t.Fatalf("the archived project stays; the other is created as its author: %+v", creates)
+	ups := f.c.writesOf("update")
+	if len(ups) != 2 || ups[0].actor != "bob@example.com" || ups[0].id != "sys-2" {
+		t.Fatalf("the link appends as the project's author, then the theme: %+v", ups)
 	}
-	if rl := *creates[0].in.RepoLinks; len(rl) != 1 || rl[0].URL != "https://git.example.com/grp/infra" {
+	if rl := *ups[0].in.RepoLinks; len(rl) != 1 || rl[0].URL != "https://git.example.com/grp/infra" {
 		t.Fatalf("a repo keeps its own link when it matches its path: %+v", rl)
 	}
-	p := f.project(t, "ex-only")
-	if p.SystemID != "sys-new-1" || p.Archived || !slices.Equal(p.AgentEmails, []string{"bob@example.com"}) {
-		t.Fatalf("pushed row: %+v", p)
+	if p := f.project(t, "ex-only"); p.SystemID != "sys-2" || p.Archived {
+		t.Fatalf("linked row: %+v", p)
 	}
 	if f.project(t, "retired").SystemID != "" {
-		t.Fatal("an archived local project is not pushed")
+		t.Fatal("an archived local project with no same-named system stays unlinked")
 	}
-	// ex's own theme and screen went to the new system.
-	themeUps := f.c.writesOf("update")
-	if len(themeUps) != 1 || themeUps[0].actor != "alice@example.com" || *themeUps[0].in.ThemeCSS != "b{}" || *themeUps[0].in.ThemeFilename != "globals.css" {
-		t.Fatalf("theme pushed as whoever last set it: %+v", themeUps)
+	if ups[1].actor != "alice@example.com" || *ups[1].in.ThemeCSS != "b{}" || *ups[1].in.ThemeFilename != "globals.css" {
+		t.Fatalf("theme pushed as whoever last set it: %+v", ups[1])
 	}
 	scrs := f.c.writesOf("createScreen")
 	if len(scrs) != 1 || scrs[0].actor != "alice@example.com" || string(scrs[0].image) != "png" || scrs[0].screen.Page != "Dash" {
 		t.Fatalf("screen pushed as its uploader: %+v", scrs)
 	}
 	rows := f.st.screens["ex-only"]
-	moved := rows["scr-new-2"]
+	moved := rows["scr-new-1"]
 	if len(rows) != 1 || moved == nil || moved.SourceSHA256 != chpSHA([]byte("png")) || moved.AttachmentID != "att-1" {
 		t.Fatalf("the screen row takes CliffHub's id: %+v", rows)
 	}
-	if !f.img.has("att-1", model.ScreenAttachmentRef("scr-new-2")) || f.img.has("att-1", model.ScreenAttachmentRef("local-1")) {
+	if !f.img.has("att-1", model.ScreenAttachmentRef("scr-new-1")) || f.img.has("att-1", model.ScreenAttachmentRef("local-1")) {
 		t.Fatalf("the image reference moves with the screen: %+v", f.img.refs)
 	}
-	if sys := f.s.cached("sys-new-1"); sys.ThemeCSS != "b{}" {
+	if sys := f.s.cached("sys-2"); sys.ThemeCSS != "b{}" {
 		t.Fatalf("the cache remembers the theme write: %+v", sys)
 	}
 
 	// Next full sync: everything already agrees.
-	res = f.sync(t, true)
-	if res.changed() {
+	if res := f.sync(t, true); res.changed() {
 		t.Fatalf("a second sync has nothing to do: %+v", res)
-	}
-}
-
-func TestCliffHub_SyncPushFailures(t *testing.T) {
-	f := newChpFixture(t)
-	f.c.systems = []cliffhub.System{{ID: "sys-1", Name: "Other", ProjectType: "backend", IsActive: true}}
-	f.st.projects["ex-only"] = &model.CodingProject{Key: "ex-only", Name: "Ex Only", CreatedBy: "u-bob"}
-	f.c.fail = chpFailOn("create", "", &cliffhub.Error{Status: 500, Message: "down"})
-	for range 2 {
-		if res := f.sync(t, true); len(res.Pushed) != 0 {
-			t.Fatalf("a refused push is not reported as pushed: %+v", res)
-		}
-	}
-	if !strings.Contains(f.s.pushErrs["ex-only"], "down") || len(f.c.writesOf("create")) != 2 {
-		t.Fatal("the failure is remembered and retried every sync")
-	}
-
-	f.c.fail = nil
-	f.st.fail = chpFailOn("update", "ex-only", errChpBoom)
-	if _, err := f.s.Sync(context.Background(), true); !errors.Is(err, errChpBoom) {
-		t.Fatalf("saving the pushed row fails the sync: %v", err)
-	}
-	if _, ok := f.s.pushErrs["ex-only"]; ok {
-		t.Fatal("the push itself succeeded")
 	}
 }
 

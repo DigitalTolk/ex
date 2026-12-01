@@ -23,17 +23,12 @@ type hProjSrcUpstream struct {
 	syncErr   error
 	syncForce []bool
 	accessErr error
-	created   []string
 }
 
-func (u *hProjSrcUpstream) Enabled() bool { return u.enabled }
-func (u *hProjSrcUpstream) Create(_ context.Context, _ string, p *model.CodingProject) error {
-	u.created = append(u.created, p.Key)
-	return nil
-}
+func (u *hProjSrcUpstream) Enabled() bool                                            { return u.enabled }
 func (u *hProjSrcUpstream) Save(context.Context, string, *model.CodingProject) error { return nil }
-func (u *hProjSrcUpstream) EditURL(*model.CodingProject) string                     { return "" }
-func (u *hProjSrcUpstream) Status() agents.ProjectSourceStatus                      { return u.status }
+func (u *hProjSrcUpstream) EditURL(*model.CodingProject) string                      { return "" }
+func (u *hProjSrcUpstream) Status() agents.ProjectSourceStatus                       { return u.status }
 func (u *hProjSrcUpstream) Sync(_ context.Context, force bool) (*agents.ProjectSyncResult, error) {
 	u.syncForce = append(u.syncForce, force)
 	return u.syncRes, u.syncErr
@@ -47,7 +42,9 @@ func (u *hProjSrcUpstream) DeleteScreenUpstream(context.Context, string, *model.
 func (u *hProjSrcUpstream) SaveTheme(context.Context, string, *model.CodingProject, string, string) error {
 	return nil
 }
-func (u *hProjSrcUpstream) CheckDevAccess(*model.CodingProject, *model.User) error { return u.accessErr }
+func (u *hProjSrcUpstream) CheckDevAccess(*model.CodingProject, *model.User) error {
+	return u.accessErr
+}
 
 func (u *hProjSrcUpstream) OnAccessList(context.Context, string, *model.CodingProject) (bool, error) {
 	return u.accessErr == nil, nil
@@ -148,12 +145,11 @@ func TestHtaskCovCreateCheck(t *testing.T) {
 	body := `{"check": true, "project": "Booking Portal", "title": "T", "goal": "g",
 		"repos": [{"path": "dt/portal-web", "role": "frontend"}, {"path": "dt/portal-api", "role": "backend"}]}`
 
-	t.Run("reports the repos and creates nothing", func(t *testing.T) {
+	t.Run("CliffHub off: reports the repos and creates nothing", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
-		fx.makeAdmin("u-alice") // only an admin may register a new project
-		up := &hProjSrcUpstream{enabled: true}
-		fx.svc.SetProjectUpstream(up)
+		fx.makeAdmin("u-alice") // without CliffHub only an admin may add a new project
+		fx.svc.SetProjectUpstream(&hProjSrcUpstream{})
 		rec := httptest.NewRecorder()
 		fx.h.Create(rec, htaskCovReq(http.MethodPost, url, body, "u-alice", "run-1"))
 		if rec.Code != http.StatusOK {
@@ -167,17 +163,16 @@ func TestHtaskCovCreateCheck(t *testing.T) {
 		if got := fmt.Sprint(repos); got != "[map[path:dt/portal-web role:frontend] map[path:dt/portal-api role:backend]]" {
 			t.Fatalf("repos = %s", got)
 		}
-		if len(fx.tasks.tasks) != 0 || len(fx.tasks.projects) != 0 || len(fx.chans.channels) != 0 || len(up.created) != 0 {
-			t.Fatalf("a check created something: tasks %v, projects %v, channels %v, upstream %v",
-				fx.tasks.tasks, fx.tasks.projects, fx.chans.channels, up.created)
+		if len(fx.tasks.tasks) != 0 || len(fx.tasks.projects) != 0 || len(fx.chans.channels) != 0 {
+			t.Fatalf("a check created something: tasks %v, projects %v, channels %v",
+				fx.tasks.tasks, fx.tasks.projects, fx.chans.channels)
 		}
 	})
 
-	t.Run("a member may not check a new project", func(t *testing.T) {
+	t.Run("CliffHub off: a member may not check a new project", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
-		up := &hProjSrcUpstream{enabled: true}
-		fx.svc.SetProjectUpstream(up)
+		fx.svc.SetProjectUpstream(&hProjSrcUpstream{})
 		rec := httptest.NewRecorder()
 		fx.h.Create(rec, htaskCovReq(http.MethodPost, url, body, "u-alice", "run-1"))
 		resp := rec.Body.String() // htaskCovErrCode drains it
@@ -185,15 +180,38 @@ func TestHtaskCovCreateCheck(t *testing.T) {
 			!strings.Contains(resp, "only an admin can add one") {
 			t.Fatalf("member check of a new project = %d %s", rec.Code, resp)
 		}
-		if len(fx.tasks.projects) != 0 || len(up.created) != 0 {
+		if len(fx.tasks.projects) != 0 {
 			t.Fatal("a refused check must create nothing")
 		}
 	})
+
+	for _, admin := range []bool{true, false} {
+		t.Run(fmt.Sprintf("CliffHub on: a new project is refused (admin %v)", admin), func(t *testing.T) {
+			fx := newHtaskCovFixture(t)
+			fx.seedRun(t, "run-1", "u-alice", "")
+			if admin {
+				fx.makeAdmin("u-alice")
+			}
+			fx.svc.SetProjectUpstream(&hProjSrcUpstream{enabled: true})
+			rec := httptest.NewRecorder()
+			fx.h.Create(rec, htaskCovReq(http.MethodPost, url, body, "u-alice", "run-1"))
+			resp := rec.Body.String() // htaskCovErrCode drains it
+			if rec.Code != http.StatusNotFound || htaskCovErrCode(t, rec) != "project_not_found" ||
+				!strings.Contains(resp, "Projects come from CliffHub here") {
+				t.Fatalf("check of a project CliffHub lacks = %d %s", rec.Code, resp)
+			}
+			if len(fx.tasks.tasks) != 0 || len(fx.tasks.projects) != 0 || len(fx.chans.channels) != 0 {
+				t.Fatal("a refused check must create nothing")
+			}
+		})
+	}
 
 	t.Run("no dev access is refused with its own code", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
 		fx.makeAdmin("u-alice") // so the access list is what refuses her
+		fx.tasks.projects["booking-portal"] = &model.CodingProject{Key: "booking-portal", Name: "Booking Portal", SystemID: "sys-bp",
+			Repos: []model.ProjectRepo{{Path: "dt/portal-web", Role: model.RepoRoleFrontend}}}
 		fx.svc.SetProjectUpstream(&hProjSrcUpstream{enabled: true,
 			accessErr: fmt.Errorf("%w: Alice is not on the list, ask the owner", agents.ErrNoDevAccess)})
 		rec := httptest.NewRecorder()
