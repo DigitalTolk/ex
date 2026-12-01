@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAttachmentLightbox } from '@/hooks/useAttachmentLightbox';
 import { useRetrySharePointLink, useSharePointLink, type SharePointParent } from '@/hooks/useSharePoint';
 import { formatBytes } from '@/lib/format';
+import { PLAIN_CARD } from '@/lib/card-tint';
 import { sharePointOpenURL } from '@/lib/sharepoint';
 import { externalHref } from '@/lib/url-safety';
 import type { SharePointLink } from '@/types/generated';
@@ -104,7 +105,9 @@ export function SharePointCard({
   const download = file && !file.folder ? file.downloadURL : undefined;
   return (
     <div className="mt-1.5 max-w-md" data-testid="sharepoint-card">
-      <div className="flex h-16 items-center gap-1 overflow-hidden rounded-md border border-border bg-background p-2 dark:border-border-strong">
+      {/* The plain chat card; 1.5 padding inside its 3px border keeps the
+          content the room it had at this fixed height. */}
+      <div className={`flex h-16 items-center gap-1 overflow-hidden rounded-lg p-1.5 ${PLAIN_CARD}`}>
         <a
           href={externalHref(sharePointOpenURL(file, url))}
           target="_blank"

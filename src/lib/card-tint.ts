@@ -55,8 +55,10 @@ const HUE: Record<RichColor, string> = {
   red: '[--card-hue:var(--card-mark-red)]',
 };
 
-// The card every chat card starts from: the page's surface in a 2px border.
-const PLAIN_CARD = 'border-2 border-border bg-background';
+// The card every chat card starts from: the page's surface in a 3px border,
+// the width of a coloured card's outline. Task, artifact, file and notice
+// cards use it too, so every card in the chat reads as one family.
+export const PLAIN_CARD = 'border-[3px] border-border bg-background';
 
 // cardClass is the surface and outline a card with this `color` takes; one
 // with no colour ex can read gets the plain bordered card.
@@ -66,5 +68,5 @@ export function cardClass(color?: string): string {
 }
 
 // A quoted message and a link preview are the plain card: they carry no
-// status, so no corner mark and no icon.
+// status, so no coloured outline and no icon.
 export const QUOTE_CARD = PLAIN_CARD;

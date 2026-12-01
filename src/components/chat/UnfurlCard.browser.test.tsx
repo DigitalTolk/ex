@@ -276,9 +276,9 @@ describe('UnfurlCard browser behaviour', () => {
     const screen = await render(<UnfurlCard url="https://example.org" messageId="m-1" isAuthor={false} />);
     const s = webCardStyle(screen);
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
-      expect(width).toBe('2px');
+      expect(width).toBe('3px');
     }
-    // The ordinary border all the way round, and no corner mark.
+    // The ordinary border all the way round, and no coloured outline.
     expect(s.backgroundImage).toBe('none');
     expect(new Set([s.borderLeftColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor]).size).toBe(1);
     expect(s.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
@@ -314,7 +314,7 @@ describe('UnfurlCard browser behaviour', () => {
     useUnfurlMock.mockReturnValue(QUOTE);
     const quote = await render(<UnfurlCard url="https://ex.test/channel/general#msg-1" messageId="m-3" isAuthor={false} />);
     const s = getComputedStyle(quote.getByTestId('unfurl-card').element());
-    expect(s.borderLeftWidth).toBe('2px');
+    expect(s.borderLeftWidth).toBe('3px');
     expect(s.borderTopColor).toBe(outline);
     expect(s.backgroundImage).toBe('none');
     expect(s.borderRadius).toBe(radius);

@@ -1025,28 +1025,19 @@ html.dark {
     linear-gradient(135deg, var(--card-hue) 0%, var(--color-border) 45%) border-box;
 }
 
-/* A pinned message wears the same outline in warning yellow, in place of a
-   bar down its side. The yellow is a brighter one on the light
-   surface: the darker text yellow reads as red-brown in a 2px line. Only the
-   outline is painted, over the row (the mask cuts the middle out), so the
-   row keeps its own background, its hover tint and every pixel of its layout. */
-:root {
-  --pinned-mark: #EAB308;
-}
-html.dark {
-  --pinned-mark: var(--color-rt-yellow);
-}
+/* A pinned message wears the card outline (.card-outline) in the warning
+   hue, in place of a bar down its side: 3px, from --card-mark-yellow at the
+   top-left corner, fading diagonally into the border. Only the outline is
+   painted, over the row (the mask cuts the middle out), so the row keeps its
+   own background, its hover tint and every pixel of its layout. */
 .pinned-outline::before {
   content: '';
   position: absolute;
   inset: 0;
-  padding: 2px;
+  padding: 3px;
   border-radius: inherit;
   pointer-events: none;
-  background:
-    linear-gradient(var(--pinned-mark), var(--pinned-mark)) top left / min(36%, 15rem) 50% no-repeat,
-    linear-gradient(var(--pinned-mark), var(--pinned-mark)) left / 48px 100% no-repeat,
-    var(--color-border);
+  background: linear-gradient(135deg, var(--card-mark-yellow) 0%, var(--color-border) 45%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);

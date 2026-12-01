@@ -5,6 +5,7 @@ import { renderMarkdown } from '@/lib/markdown';
 import { PresenceDot } from '@/components/PresenceDot';
 import { presenceNotchStyle } from '@/lib/presence';
 import type { Channel } from '@/types';
+import { PLAIN_CARD } from '@/lib/card-tint';
 
 interface BaseProps {
   className?: string;
@@ -22,7 +23,7 @@ export function ChannelIntro({ channel, creatorName, className }: ChannelIntroPr
     <div
       data-testid="conversation-intro"
       data-intro-kind="channel"
-      className={`mb-4 rounded-lg border bg-muted/20 p-4 ${className ?? ''}`}
+      className={`mb-4 rounded-lg ${PLAIN_CARD} p-4 ${className ?? ''}`}
     >
       <div className="mb-2 flex items-center gap-2">
         <span className="flex h-9 w-9 items-center justify-center rounded-md bg-muted">
@@ -59,7 +60,7 @@ export function DMIntro({ otherDisplayName, otherAvatarURL, online, className }:
     <div
       data-testid="conversation-intro"
       data-intro-kind="dm"
-      className={`mb-4 flex items-start gap-3 rounded-lg border bg-muted/20 p-4 ${className ?? ''}`}
+      className={`mb-4 flex items-start gap-3 rounded-lg ${PLAIN_CARD} p-4 ${className ?? ''}`}
     >
       <span className="relative inline-block shrink-0">
         {/* Keyed on the URL so AvatarImage's load state resets when
@@ -98,7 +99,7 @@ export function SelfDMIntro({ selfDisplayName, selfAvatarURL, className }: SelfD
     <div
       data-testid="conversation-intro"
       data-intro-kind="self-dm"
-      className={`mb-4 flex items-start gap-3 rounded-lg border bg-muted/20 p-4 ${className ?? ''}`}
+      className={`mb-4 flex items-start gap-3 rounded-lg ${PLAIN_CARD} p-4 ${className ?? ''}`}
     >
       <Avatar key={selfAvatarURL ?? '__none__'} className="h-12 w-12 shrink-0">
         {selfAvatarURL && <AvatarImage src={selfAvatarURL} alt="" />}
@@ -133,7 +134,7 @@ export function GroupIntro({ participants, className }: GroupIntroProps) {
     <div
       data-testid="conversation-intro"
       data-intro-kind="group"
-      className={`mb-4 rounded-lg border bg-muted/20 p-4 ${className ?? ''}`}
+      className={`mb-4 rounded-lg ${PLAIN_CARD} p-4 ${className ?? ''}`}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
         {participants.map((p) => (

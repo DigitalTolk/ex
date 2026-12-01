@@ -120,6 +120,9 @@ describe('WatcherCatchUpCard', () => {
     installRoutes([watcher()]);
     renderCard('c-1');
     const card = await screen.findByTestId('watcher-catchup-card');
+    // The plain chat card: no status, no coloured outline.
+    expect(card).toHaveClass('border-[3px]', 'border-border', 'bg-background', 'rounded-lg');
+    expect(card).not.toHaveClass('card-outline');
     expect(within(card).getByText('gg')).toBeInTheDocument();
     expect(within(card).getByText(/standing order:/)).toBeInTheDocument();
     expect(within(card).getByText(/watch the deploys/)).toBeInTheDocument();

@@ -32,7 +32,7 @@ describe('a webhook card in a real browser', () => {
   it('gives a card with no colour the ordinary border and no corner mark', async () => {
     await render(<MessageRichAttachments attachments={[{ title: 'Nightly report' }]} />);
     const s = card();
-    expect(s.borderTopWidth).toBe('2px');
+    expect(s.borderTopWidth).toBe('3px');
     expect(s.backgroundImage).toBe('none');
   });
 });

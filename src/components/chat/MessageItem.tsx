@@ -942,9 +942,10 @@ function MessageItemImpl({
       // extra room goes above it only, so every line of one author is the
       // same distance apart, and every new author the same distance from
       // the lines before, however many there were.
-      className={`group relative flex items-start gap-3 rounded-md px-3 mobile:gap-2 mobile:px-2 ${firstInGroup ? 'pt-3 pb-0.5' : 'py-0.5'} hover:bg-chat-hover ${
-        // A pinned message is outlined like a card, in the pin's colour.
-        message.pinned ? 'pinned-outline' : ''
+      className={`group relative flex items-start gap-3 px-3 mobile:gap-2 mobile:px-2 ${firstInGroup ? 'pt-3 pb-0.5' : 'py-0.5'} hover:bg-chat-hover ${
+        // A pinned message is outlined like a card (same corners, same fading
+        // 3px line), in the warning hue.
+        message.pinned ? 'pinned-outline rounded-lg' : 'rounded-md'
       } ${highlighted ? 'ring-1 ring-inset ring-amber-400/50 rounded-md' : ''} touch:select-none touch:touch-pan-y touch:[-webkit-touch-callout:none] touch:[-webkit-user-select:none]`}
       data-pending={pendingState}
     >
@@ -1104,7 +1105,7 @@ function MessageItemImpl({
           )}
           {message.pinned && (
             <span
-              // The warning hue, as the row's corner mark (.pinned-outline).
+              // The warning hue, as the row's outline (.pinned-outline).
               className="inline-flex items-center gap-0.5 text-xs text-rt-yellow"
               aria-label="Pinned"
             >
