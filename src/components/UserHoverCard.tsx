@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -17,7 +17,6 @@ import { useIsOnline } from '@/stores/presence';
 import { formatStatusUntil } from '@/lib/user-status';
 import { formatLastSeen, formatLocalTime, formatTimeZoneDelta, formatTimeZoneName, isValidTimeZone } from '@/lib/user-time';
 import type { User, UserStatus } from '@/types';
-import { SquadsLine } from '@/components/SquadsLine';
 
 interface UserHoverCardProps {
   userId: string;
@@ -239,11 +238,13 @@ function UserHoverCardContent({
               )}
             </div>
           </div>
-          <dl className="mt-3 space-y-1 text-xs">
+          {/* One label column for every row, sized to the widest label, so the
+              values line up whatever each row holds. */}
+          <dl className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
             {userDetails?.email && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Email</dt>
-                <dd className="truncate">
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Email</dt>
+                <dd className="min-w-0 truncate text-right">
                   <a
                     className="text-link transition-colors hover:text-link/80"
                     href={`mailto:${userDetails.email}`}
@@ -254,9 +255,9 @@ function UserHoverCardContent({
               </div>
             )}
             {userDetails?.phone && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Phone</dt>
-                <dd className="truncate">
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Phone</dt>
+                <dd className="min-w-0 truncate text-right">
                   <a
                     className="text-link transition-colors hover:text-link/80"
                     href={`tel:${userDetails.phone}`}
@@ -267,24 +268,24 @@ function UserHoverCardContent({
               </div>
             )}
             {userDetails?.department && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Department</dt>
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Department</dt>
                 <dd className="min-w-0 text-right" data-testid="hover-card-department">
                   <span className="break-words">{userDetails.department}</span>
                 </dd>
               </div>
             )}
             {userDetails?.manager && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Manager</dt>
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Manager</dt>
                 <dd className="min-w-0 text-right">
                   <span className="break-words">{userDetails.manager.displayName}</span>
                 </dd>
               </div>
             )}
             {effectiveTimeZone && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Local time</dt>
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Local time</dt>
                 <dd className="text-right">
                   {formatLocalTime(effectiveTimeZone)}
                   {timeZoneDelta && <span className="ml-1 text-muted-foreground">({timeZoneDelta})</span>}
@@ -292,24 +293,30 @@ function UserHoverCardContent({
               </div>
             )}
             {timeZoneName && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Timezone</dt>
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Timezone</dt>
                 <dd className="min-w-0 text-right">
                   <span className="break-words">{timeZoneName}</span>
                 </dd>
               </div>
             )}
             {lastSeen && (
-              <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Last seen</dt>
-                <dd>{lastSeen}</dd>
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Last seen</dt>
+                <dd className="text-right">{lastSeen}</dd>
               </div>
             )}
             {userGroups.length > 0 && (
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 whitespace-nowrap text-muted-foreground">Squads</dt>
-                <dd className="flex min-w-0 flex-1">
-                  <SquadsLine handles={userGroups.map((g) => g.handle)} />
+              <div className="contents">
+                <dt className="whitespace-nowrap text-muted-foreground">Squads</dt>
+                {/* Every squad, wrapping between handles, never inside one. */}
+                <dd className="min-w-0 text-right" data-testid="hover-card-usergroups">
+                  {userGroups.map((g, i) => (
+                    <Fragment key={g.id}>
+                      {i > 0 && ', '}
+                      <span className="whitespace-nowrap">{`@${g.handle}`}</span>
+                    </Fragment>
+                  ))}
                 </dd>
               </div>
             )}
