@@ -7,22 +7,26 @@ import { MessageRichAttachments } from './MessageRichAttachments';
 describe('a webhook card in a real browser', () => {
   const card = () => getComputedStyle(document.querySelector('[data-testid="message-rich-attachment"]') as HTMLElement);
 
-  it("runs a coloured card's colour down its left side, far along the top and a short way along the bottom, with no fade", async () => {
+  it("outlines a coloured card in a 2px line that starts in its hue and fades into the border", async () => {
     await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
     const s = card();
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
       expect(width).toBe('2px');
     }
-    // Four flat layers: the surface, the top arm, the left edge with its
-    // corner, the border. Each is one colour from end to end, so nothing fades.
-    const layers = [...s.backgroundImage.matchAll(/linear-gradient\((.+?\)), (.+?\))\)/g)];
-    expect(layers).toHaveLength(4);
-    for (const [, from, to] of layers) expect(from).toBe(to);
-    // Long along the top, short along the bottom; the rest of the
-    // border is another colour.
-    expect(s.backgroundSize.startsWith('auto, min(36%, 240px) 50%, 48px 100%')).toBe(true);
-    expect(layers[1][1]).toBe(layers[2][1]);
-    expect(layers[1][1]).not.toBe(layers[3][1]);
+    // The surface, then the border: from the card's mark hue (light theme
+    // --card-mark-red) at the top-left corner, diagonally into the border.
+    const layers = s.backgroundImage.split(/,\s*(?=linear-gradient)/);
+    expect(layers).toHaveLength(2);
+    expect(layers[1]).toMatch(/^linear-gradient\(135deg, rgb\(209, 0, 63\) 0%, rgb\(\d+, \d+, \d+\) 70%\)$/);
+    expect(layers[1]).not.toContain('rgb(209, 0, 63) 70%');
+  });
+
+  it("fills the status icon with the card's loud mark hue, glyph cut out", async () => {
+    await render(<MessageRichAttachments attachments={[{ color: 'danger', title: 'bastion went down' }]} />);
+    const icon = getComputedStyle(document.querySelector('[data-testid="card-status-icon"]') as SVGElement);
+    // --card-mark-red in the light theme: #D1003F, not the text tone.
+    expect(icon.fill).toBe('rgb(209, 0, 63)');
+    expect(icon.stroke).toBe(getComputedStyle(document.body).backgroundColor);
   });
 
   it('gives a card with no colour the ordinary border and no corner mark', async () => {

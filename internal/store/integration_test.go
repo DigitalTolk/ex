@@ -1647,6 +1647,43 @@ func TestTokenStore_DeleteAllForUser(t *testing.T) {
 	}
 }
 
+func TestTokenStore_CountForUser(t *testing.T) {
+	db := setupDynamoDB(t)
+	ts := NewTokenStore(db)
+	ctx := context.Background()
+
+	for i := 0; i < 3; i++ {
+		if err := ts.StoreRefreshToken(ctx, makeRefreshToken(fmt.Sprintf("cnt-hash-%d", i), "u-count")); err != nil {
+			t.Fatalf("store token %d: %v", i, err)
+		}
+	}
+	// A rotated token is still a row the user's session can come back
+	// through, so it counts.
+	if err := ts.MarkRefreshTokenRotated(ctx, "cnt-hash-0", time.Now(), "cnt-hash-1"); err != nil {
+		t.Fatalf("mark rotated: %v", err)
+	}
+	if err := ts.StoreRefreshToken(ctx, makeRefreshToken("cnt-other", "u-count-other")); err != nil {
+		t.Fatalf("store other token: %v", err)
+	}
+
+	if n, err := ts.CountRefreshTokensForUser(ctx, "u-count"); err != nil || n != 3 {
+		t.Fatalf("count = %d, %v; want 3", n, err)
+	}
+	if n, err := ts.CountRefreshTokensForUser(ctx, "u-count-none"); err != nil || n != 0 {
+		t.Fatalf("count for a user with no sessions = %d, %v; want 0", n, err)
+	}
+
+	if err := ts.DeleteAllRefreshTokensForUser(ctx, "u-count"); err != nil {
+		t.Fatalf("delete all: %v", err)
+	}
+	if n, err := ts.CountRefreshTokensForUser(ctx, "u-count"); err != nil || n != 0 {
+		t.Fatalf("count after delete = %d, %v; want 0", n, err)
+	}
+	if n, err := ts.CountRefreshTokensForUser(ctx, "u-count-other"); err != nil || n != 1 {
+		t.Fatalf("another user's sessions = %d, %v; want 1", n, err)
+	}
+}
+
 // ============================================================================
 // Helper and Key Tests
 // ============================================================================

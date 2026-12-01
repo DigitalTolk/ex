@@ -2,6 +2,7 @@ import { Brush, Bug, ChevronDown, ChevronRight, ExternalLink, GitMerge, Loader2,
 import { useState } from 'react';
 import { useCodingTask, useCodingTaskActions, type TaskRepo, type TestPlan } from '@/hooks/useCodingTask';
 import { externalHref } from '@/lib/url-safety';
+import { PLAIN_CARD } from '@/lib/card-tint';
 import { taskKindFlair, taskStateLabel, taskStateTerminal, type TaskKind, type TaskMarker } from '@/lib/task-marker';
 
 // TaskCard: the inline chat rendering of a coding-task card marker (see
@@ -79,7 +80,7 @@ export function TaskCard({
   return (
     <div
       data-testid="task-card"
-      className="my-0.5 w-full overflow-hidden rounded-lg border bg-muted/30"
+      className={`my-0.5 w-full overflow-hidden rounded-lg ${PLAIN_CARD}`}
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <span

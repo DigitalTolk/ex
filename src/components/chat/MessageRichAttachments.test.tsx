@@ -175,7 +175,7 @@ describe('MessageRichAttachments looks', () => {
     );
     const [card, named] = screen.getAllByTestId('message-rich-attachment');
     for (const each of [card, named]) {
-      expect(each).toHaveClass('card-outline', '[--card-hue:var(--color-rt-green)]', 'rounded-lg');
+      expect(each).toHaveClass('card-outline', '[--card-hue:var(--card-mark-green)]', 'rounded-lg');
       // The hue is in the outline alone: no bar, no fill, no inline colour.
       expect(each).not.toHaveAttribute('style');
       expect(each.className).not.toMatch(/bg-rt-|border-l-/);
@@ -204,6 +204,8 @@ describe('MessageRichAttachments looks', () => {
     render(<MessageRichAttachments attachments={[{ color, title: 'Status', text: 'Details' }]} />);
     const icon = screen.getByTestId('card-status-icon');
     expect(icon).toHaveAccessibleName(label);
+    // Solid: filled with the card's mark hue, the glyph cut out.
+    expect(icon).toHaveClass('fill-[var(--card-hue)]', 'text-background');
     // Right before the title, on its line.
     expect(icon.parentElement).toHaveTextContent('Status');
     expect(icon.nextSibling).toHaveTextContent('Status');
@@ -249,7 +251,7 @@ describe('MessageRichAttachments without the rich mark', () => {
     const card = screen.getByTestId('message-rich-attachment');
     expect(card).toContainElement(screen.getByTestId('message-blocks'));
     expect(screen.getByText('TypeError').tagName).toBe('STRONG');
-    expect(card).toHaveClass('card-outline', '[--card-hue:var(--color-rt-red)]');
+    expect(card).toHaveClass('card-outline', '[--card-hue:var(--card-mark-red)]');
   });
 
   it('draws an unmarked card’s icon', () => {

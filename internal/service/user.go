@@ -47,8 +47,10 @@ type UserService struct {
 	publisher Publisher
 	tokens    TokenStore    // optional: when set, deactivation invalidates refresh tokens
 	runners   RunnerRevoker // optional: when set, deactivation disconnects ex-runners
-	indexer   UserIndexer
-	searcher  UserSearcher
+	// revokeQueue runs sign-everyone-out on the durable task queue.
+	revokeQueue SessionRevokeQueue
+	indexer     UserIndexer
+	searcher    UserSearcher
 	// urlCache memoises presigned avatar URLs so repeat fetches return
 	// the same URL — the browser then reuses its cached image instead
 	// of re-downloading on every render that hits a fresh signature.

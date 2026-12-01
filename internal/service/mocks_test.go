@@ -209,6 +209,8 @@ func (m *mockUserStore) DeactivatedAmong(_ context.Context, userIDs []string) (m
 // --- Mock TokenStore ---
 
 type mockTokenStore struct {
+	// mu guards tokens for the calls RevokeAllSessions makes concurrently.
+	mu         sync.Mutex
 	tokens     map[string]*model.RefreshToken
 	storeErr   error
 	getErr     error
@@ -219,6 +221,10 @@ type mockTokenStore struct {
 	// DeleteAllRefreshTokensForUser.
 	familyErr    error
 	deleteAllErr error
+	// countErrFor fails CountRefreshTokensForUser for one user;
+	// deleteAllErrFor fails DeleteAllRefreshTokensForUser for one user.
+	countErrFor     map[string]error
+	deleteAllErrFor map[string]error
 }
 
 func newMockTokenStore() *mockTokenStore {
@@ -282,8 +288,13 @@ func (m *mockTokenStore) DeleteRefreshTokenFamily(_ context.Context, userID, fam
 }
 
 func (m *mockTokenStore) DeleteAllRefreshTokensForUser(_ context.Context, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.deleteAllErr != nil {
 		return m.deleteAllErr
+	}
+	if err := m.deleteAllErrFor[userID]; err != nil {
+		return err
 	}
 	if m.deleteErr != nil {
 		return m.deleteErr
@@ -294,6 +305,25 @@ func (m *mockTokenStore) DeleteAllRefreshTokensForUser(_ context.Context, userID
 		}
 	}
 	return nil
+}
+
+func (m *mockTokenStore) CountRefreshTokensForUser(ctx context.Context, userID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Like the real store, a cancelled context fails the query.
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if err := m.countErrFor[userID]; err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, rt := range m.tokens {
+		if rt.UserID == userID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // --- Mock InviteStore ---

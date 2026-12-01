@@ -80,6 +80,7 @@ func (a *App) buildNotifications(context.Context) error {
 		service.AsynqPushWorkerConfig{Concurrency: cfg.PushWorkerConcurrency})
 	n.worker.Handle(service.TaskTypeNotifyCheck, n.svc.NotifyCheckTaskHandler())
 	a.wireSharePoint()
+	a.wireSessionRevoke()
 	if err := startTaskWorker(n.worker); err != nil {
 		slog.Error("durable task worker failed to start — scheduled pushes and notification checks will wait for another instance", "error", err)
 	} else {

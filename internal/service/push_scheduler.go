@@ -63,12 +63,18 @@ func mobilePushTaskID(recipientUserID, deliveryKey string) string {
 // Redis-backed asynq tasks, deferred via ProcessIn for the ack-fallback path.
 type AsynqPushScheduler struct {
 	client *asynq.Client
+	// inspector reads back queued tasks a caller tracks (sign-everyone-out
+	// runs).
+	inspector *asynq.Inspector
 }
 
 // NewAsynqPushScheduler wraps an existing go-redis client (built through
 // redisx.Options like every other Redis client in the app).
 func NewAsynqPushScheduler(rdb redis.UniversalClient) *AsynqPushScheduler {
-	return &AsynqPushScheduler{client: asynq.NewClientFromRedisClient(rdb)}
+	return &AsynqPushScheduler{
+		client:    asynq.NewClientFromRedisClient(rdb),
+		inspector: asynq.NewInspectorFromRedisClient(rdb),
+	}
 }
 
 func (s *AsynqPushScheduler) SchedulePush(ctx context.Context, recipientUserID string, n Notification, delay time.Duration) error {
