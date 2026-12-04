@@ -289,19 +289,21 @@ describe('UserHoverCard browser', () => {
       .toBe(true);
   });
 
-  // The Squads row is one line for everyone: whole handles, then "+N". The
-  // card is 320px on desktop (the phone sheet is full width), and its height
-  // doesn't depend on how many squads someone has.
-  describe('Squads row', () => {
+  // Every row shares one label column, sized to the widest label, so values
+  // line up whatever each row holds. Squads are all listed: on the last row
+  // they may wrap, between handles and never inside one. The card is 320px on
+  // desktop (the phone sheet is full width).
+  describe('details rows', () => {
+    const many = ['leadership', 'product-management', 'product-translation-bar', 'platform-engineering-and-reliability'];
     const openCard = async (squads: string[], trigger: string) => {
       apiFetchMock.mockImplementation((path: string) =>
         Promise.resolve(
           path.endsWith('/usergroups')
             ? squads.map((handle) => ({ id: `group-${handle}`, handle }))
-            : { id: 'u-1', displayName: 'Alice', email: 'alice@example.com', lastSeenAt: '2026-07-13T10:00:00Z', status: 'active' },
+            : { id: 'u-1', displayName: 'Alice', email: 'alice@example.com', department: 'Business Operations', lastSeenAt: '2026-07-13T10:00:00Z', status: 'active' },
         ),
       );
-      const screen = await render(
+      await render(
         <Wrap>
           <UserHoverCard userId="u-1" displayName="Alice">
             <span data-testid={trigger}>Alice</span>
@@ -310,45 +312,42 @@ describe('UserHoverCard browser', () => {
       );
       (document.querySelector(`[data-testid="${trigger}"]`) as HTMLElement).click();
       await expect.element(page.getByTestId('hover-card-usergroups')).toBeVisible();
-      return screen;
     };
     const card = () => document.querySelector('[data-testid="popover-portal"]') as HTMLElement;
-    const row = () => document.querySelector('[data-testid="hover-card-usergroups"]')!.closest('div') as HTMLElement;
-    // Sizes compare to a tenth of a pixel: WebKit lays out in fractions of a
-    // pixel, so the same box can measure 217 or 216.9998 depending on where
-    // the card lands (a busy runner showed both). A real one-line change is
-    // a whole line, far outside that.
-    const lastSeenRow = () => Array.from(document.querySelectorAll('dl dt')).find((d) => d.textContent === 'Last seen')!.parentElement as HTMLElement;
+    const rects = (selector: string) => Array.from(document.querySelectorAll(selector)).map((el) => el.getBoundingClientRect());
 
-    it('labels the row Squads, on one line, and fits short squads whole', async () => {
-      await openCard(['eng', 'eng-dope'], 'squads-short');
-      expect(row().querySelector('dt')!.textContent).toBe('Squads');
-      expect(document.querySelector('[data-testid="hover-card-usergroups"]')!.textContent).toBe('@eng, @eng-dope');
-      expect(document.querySelector('[data-testid="hover-card-usergroups-more"]')).toBeNull();
-      expect(row().getBoundingClientRect().height).toBeCloseTo(lastSeenRow().getBoundingClientRect().height, 1);
+    it('lines every label and every value up in the same two columns', async () => {
+      await openCard(['eng', 'eng-dope'], 'rows-aligned');
+      const labels = rects('dl dt');
+      const values = rects('dl dd');
+      expect(labels.length).toBeGreaterThan(2);
+      expect(new Set(labels.map((r) => r.left)).size).toBe(1);
+      expect(new Set(labels.map((r) => r.width)).size).toBe(1);
+      expect(new Set(values.map((r) => r.left)).size).toBe(1);
+      expect(new Set(values.map((r) => r.width)).size).toBe(1);
+      expect(document.querySelector('[data-testid="hover-card-usergroups"]')!.previousElementSibling!.textContent).toBe('Squads');
       if (card().dataset.mobileSheet !== 'true') {
         expect(card().getBoundingClientRect().width).toBeCloseTo(320, 1);
       }
     });
 
-    it('shows as many whole squads as fit, then +N, at the same card height', async () => {
-      const short = await openCard(['eng'], 'squads-one');
-      const oneSquadHeight = card().getBoundingClientRect().height;
-      await short.unmount();
-
-      const many = ['leadership', 'product-management', 'product-translation-bar', 'platform-engineering-and-reliability'];
-      await openCard(many, 'squads-many');
-      const more = document.querySelector('[data-testid="hover-card-usergroups-more"]');
-      expect(more).not.toBeNull();
-      const shown = document.querySelector('[data-testid="hover-card-usergroups"]')!.textContent!;
-      // Whole handles only, and together with +N they account for every squad.
-      expect(shown).toMatch(/^@[a-z-]+(, @[a-z-]+)*$/);
-      const shownCount = shown.split(', ').length;
-      expect(shown.split(', ').every((h, i) => h === `@${many[i]}`)).toBe(true);
-      expect(more!.textContent).toBe(`+${many.length - shownCount}and ${many.length - shownCount} more squads`);
-      expect(row().getBoundingClientRect().height).toBeCloseTo(lastSeenRow().getBoundingClientRect().height, 1);
-      expect(card().getBoundingClientRect().height).toBeCloseTo(oneSquadHeight, 1);
+    it('lists every squad, wrapping between handles and never inside one', async () => {
+      await openCard(many, 'rows-squads');
+      const squads = document.querySelector('[data-testid="hover-card-usergroups"]') as HTMLElement;
+      expect(squads.textContent).toBe(many.map((h) => `@${h}`).join(', '));
+      const handles = Array.from(squads.querySelectorAll('span'));
+      expect(handles.map((h) => h.textContent)).toEqual(many.map((h) => `@${h}`));
+      // Too long for one line: the row wraps, and each handle stays on one.
+      const lineHeight = rects('dl dt')[0].height;
+      expect(squads.getBoundingClientRect().height).toBeGreaterThan(lineHeight * 1.5);
+      const lines = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+      };
+      for (const h of handles) expect(lines(h)).toBe(1);
+      // The label stays on one line beside it.
+      expect(lines(squads.previousElementSibling!)).toBe(1);
     });
   });
 });
-

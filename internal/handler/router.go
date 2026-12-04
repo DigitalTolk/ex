@@ -130,6 +130,8 @@ func NewRouter(d *Deps) http.Handler {
 	mux.Handle("GET /api/v1/users/{id}", middleware.WrapFunc(userH.GetUser, authMW))
 	mux.Handle("PATCH /api/v1/users/{id}/role", middleware.WrapFunc(userH.UpdateUserRole, authMW))
 	mux.Handle("PATCH /api/v1/users/{id}/status", middleware.WrapFunc(userH.SetUserStatus, authMW))
+	mux.Handle("POST /api/v1/admin/sessions/revoke", middleware.WrapFunc(userH.RevokeAllSessions, authMW, writeLimit))
+	mux.Handle("GET /api/v1/admin/sessions/revoke/{id}", middleware.WrapFunc(userH.SessionRevocationRun, authMW))
 	// Admin-initiated password reset for a guest. Lives on AuthHandler (the
 	// AuthService owns credentials) but is addressed under the user it acts on.
 	mux.Handle("POST /api/v1/users/{id}/password-reset", middleware.WrapFunc(authH.AdminResetUserPassword, authMW))

@@ -6,7 +6,7 @@ import { BlockList } from '@/components/chat/blocks/MessageBlocks';
 import { BlockIcon } from '@/components/chat/blocks/BlockIcon';
 import { CircleCheck, CircleDot, CircleX, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { RichColor } from '@/types';
-import { cardClass, cardTint, HUE_TEXT } from '@/lib/card-tint';
+import { cardClass, cardTint } from '@/lib/card-tint';
 import { cn } from '@/lib/utils';
 import { useMentionRenderOpts, type MentionRenderOpts } from '@/components/chat/mention-render-opts';
 
@@ -61,7 +61,17 @@ function CardLead({ att }: { att: MessageAttachment }) {
   const tint = cardTint(att.color);
   if (!tint) return null;
   const Icon = STATUS_ICON[tint];
-  return <Icon className={`h-[18px] w-[18px] shrink-0 ${HUE_TEXT[tint]}`} role="img" aria-label={STATUS_LABEL[tint]} data-testid="card-status-icon" />;
+  // Solid: the shape filled with the card's hue (--card-hue, set on the
+  // card), its glyph cut out in the card's surface colour.
+  return (
+    <Icon
+      className="h-5 w-5 shrink-0 fill-[var(--card-hue)] text-background"
+      strokeWidth={2.25}
+      role="img"
+      aria-label={STATUS_LABEL[tint]}
+      data-testid="card-status-icon"
+    />
+  );
 }
 
 export function MessageRichAttachments({

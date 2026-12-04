@@ -278,7 +278,7 @@ describe('UnfurlCard browser behaviour', () => {
     for (const width of [s.borderLeftWidth, s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth]) {
       expect(width).toBe('2px');
     }
-    // The ordinary border all the way round, and no corner mark.
+    // The ordinary border all the way round, and no coloured outline.
     expect(s.backgroundImage).toBe('none');
     expect(new Set([s.borderLeftColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor]).size).toBe(1);
     expect(s.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
