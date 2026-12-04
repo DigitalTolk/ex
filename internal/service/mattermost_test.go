@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/DigitalTolk/ex/internal/model"
@@ -44,19 +46,39 @@ func (f *fakeMMChannels) AddMember(_ context.Context, actorID, channelID, userID
 	return f.addErr
 }
 
-type mmSent struct{ author, parentID, parentType, body, root string }
+type mmSent struct{ author, parentID, parentType, body, root, files string }
 
 type fakeMMMessages struct {
-	sent []mmSent
-	err  error
+	sent      []mmSent
+	err       error
+	checked   []string
+	accessErr error
 }
 
-func (f *fakeMMMessages) Send(_ context.Context, userID, parentID, parentType, body, parentMessageID string, _ ...string) (*model.Message, error) {
+func (f *fakeMMMessages) Send(_ context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	f.sent = append(f.sent, mmSent{userID, parentID, parentType, body, parentMessageID})
-	return &model.Message{ID: "m-1", ParentID: parentID, AuthorID: userID, Body: body}, nil
+	f.sent = append(f.sent, mmSent{userID, parentID, parentType, body, parentMessageID, strings.Join(attachmentIDs, ",")})
+	return &model.Message{ID: "m-1", ParentID: parentID, AuthorID: userID, Body: body, AttachmentIDs: attachmentIDs}, nil
+}
+
+func (f *fakeMMMessages) CheckWriteAccess(_ context.Context, userID, parentID, parentType string) error {
+	f.checked = append(f.checked, userID+">"+parentID+">"+parentType)
+	return f.accessErr
+}
+
+type fakeMMFiles struct {
+	stored []BotUploadParams
+	err    error
+}
+
+func (f *fakeMMFiles) UploadForBot(_ context.Context, p BotUploadParams) (*model.Attachment, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	f.stored = append(f.stored, p)
+	return &model.Attachment{ID: fmt.Sprintf("att-%d", len(f.stored)), Filename: p.Filename, CreatedBy: p.BotID}, nil
 }
 
 type fakeMMDMs struct {
@@ -99,6 +121,7 @@ type mmFixture struct {
 	users    *mockUserStore
 	messages *fakeMMMessages
 	dms      *fakeMMDMs
+	files    *fakeMMFiles
 }
 
 func newMMFixture() *mmFixture {
@@ -108,9 +131,10 @@ func newMMFixture() *mmFixture {
 		users:    newMockUserStore(),
 		messages: &fakeMMMessages{},
 		dms:      &fakeMMDMs{},
+		files:    &fakeMMFiles{},
 	}
 	f.users.users["u-alice"] = &model.User{ID: "u-alice", DisplayName: "Alice"}
-	f.svc = NewMattermostService(f.channels, f.members, f.users, f.messages, f.dms, fakeMarkup{})
+	f.svc = NewMattermostService(f.channels, f.members, f.users, f.messages, f.dms, fakeMarkup{}, f.files)
 	return f
 }
 
@@ -195,32 +219,84 @@ func TestMattermost_AddChannelMemberRefusals(t *testing.T) {
 func TestMattermost_CreatePost(t *testing.T) {
 	f := newMMFixture()
 	ctx := context.Background()
-	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "@all see ~inc-0007", ""); err != nil {
+	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "@all see ~inc-0007", "", nil); err != nil {
 		t.Fatalf("CreatePost to a channel: %v", err)
 	}
-	if _, err := f.svc.CreatePost(ctx, "b-1", "dm-1", "You manage INC-0007", "root-1"); err != nil {
+	msg, err := f.svc.CreatePost(ctx, "b-1", "dm-1", "You manage INC-0007", "root-1", []string{"att-1", "att-2"})
+	if err != nil {
 		t.Fatalf("CreatePost to a conversation: %v", err)
 	}
+	if !slices.Equal(msg.AttachmentIDs, []string{"att-1", "att-2"}) {
+		t.Fatalf("post carries %v, want the uploaded files", msg.AttachmentIDs)
+	}
 	want := []mmSent{
-		{"b-1", "ch-1", ParentChannel, "ex:@all see ~inc-0007", ""},
-		{"b-1", "dm-1", ParentConversation, "ex:You manage INC-0007", "root-1"},
+		{"b-1", "ch-1", ParentChannel, "ex:@all see ~inc-0007", "", ""},
+		{"b-1", "dm-1", ParentConversation, "ex:You manage INC-0007", "root-1", "att-1,att-2"},
 	}
 	if len(f.messages.sent) != 2 || f.messages.sent[0] != want[0] || f.messages.sent[1] != want[1] {
 		t.Fatalf("sent %+v, want %+v", f.messages.sent, want)
 	}
 
 	f.messages.err = ErrForbidden
-	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "x", ""); !errors.Is(err, ErrForbidden) {
+	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "x", "", nil); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("CreatePost refused = %v", err)
 	}
 	boom := errors.New("boom")
 	f.channels.getErr = boom
 	f.messages.err = nil
-	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "x", ""); !errors.Is(err, boom) {
+	if _, err := f.svc.CreatePost(ctx, "b-1", "ch-1", "x", "", nil); !errors.Is(err, boom) {
 		t.Fatalf("CreatePost with a failed channel read = %v", err)
 	}
 	if len(f.messages.sent) != 2 {
 		t.Fatal("posted although the channel read failed")
+	}
+}
+
+// A bot uploads files only where it could post them, and they are the bot's.
+func TestMattermost_UploadFiles(t *testing.T) {
+	ctx := context.Background()
+	files := []BotFile{{Name: "report.xlsx", Data: []byte("a")}, {Name: "chart.png", Data: []byte("b")}}
+
+	f := newMMFixture()
+	stored, err := f.svc.UploadFiles(ctx, "b-1", "ch-1", files)
+	if err != nil {
+		t.Fatalf("UploadFiles to a channel: %v", err)
+	}
+	if len(stored) != 2 || stored[0].ID != "att-1" || stored[1].ID != "att-2" {
+		t.Fatalf("stored %+v", stored)
+	}
+	if len(f.files.stored) != 2 || f.files.stored[0].BotID != "b-1" || f.files.stored[0].Filename != "report.xlsx" ||
+		string(f.files.stored[1].Data) != "b" {
+		t.Fatalf("uploads %+v", f.files.stored)
+	}
+	if _, err := f.svc.UploadFiles(ctx, "b-1", "dm-1", files[:1]); err != nil {
+		t.Fatalf("UploadFiles to a conversation: %v", err)
+	}
+	if want := []string{"b-1>ch-1>" + ParentChannel, "b-1>dm-1>" + ParentConversation}; !slices.Equal(f.messages.checked, want) {
+		t.Fatalf("access checked %v, want %v", f.messages.checked, want)
+	}
+
+	f = newMMFixture()
+	f.messages.accessErr = fmt.Errorf("message: not a channel member: %w", ErrForbidden)
+	if _, err := f.svc.UploadFiles(ctx, "b-1", "ch-1", files); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("UploadFiles where the bot can't post = %v", err)
+	}
+	if len(f.files.stored) != 0 {
+		t.Fatal("stored files for a chat the bot can't post to")
+	}
+
+	f = newMMFixture()
+	boom := errors.New("boom")
+	f.channels.getErr = boom
+	if _, err := f.svc.UploadFiles(ctx, "b-1", "ch-1", files); !errors.Is(err, boom) || len(f.messages.checked) != 0 {
+		t.Fatalf("UploadFiles with a failed channel read = %v", err)
+	}
+
+	f = newMMFixture()
+	f.files.err = ErrUnsupportedUploadType
+	_, err = f.svc.UploadFiles(ctx, "b-1", "ch-1", files)
+	if !errors.Is(err, ErrUnsupportedUploadType) || !strings.Contains(err.Error(), "report.xlsx") {
+		t.Fatalf("UploadFiles with a refused file = %v, want the refusal naming the file", err)
 	}
 }
 

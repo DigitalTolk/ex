@@ -131,17 +131,27 @@ func (m *hmmMembers) GetMembership(_ context.Context, channelID, userID string) 
 }
 
 type hmmMessages struct {
-	sent []string
-	err  error
+	sent      []string
+	files     [][]string
+	err       error
+	accessErr error
 }
 
-func (m *hmmMessages) Send(_ context.Context, userID, parentID, parentType, body, parentMessageID string, _ ...string) (*model.Message, error) {
+func (m *hmmMessages) Send(_ context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
 	m.sent = append(m.sent, strings.Join([]string{userID, parentID, parentType, body, parentMessageID}, "|"))
-	return &model.Message{ID: "m-1", ParentID: parentID, AuthorID: userID, Body: body, CreatedAt: time.UnixMilli(1_700_000_000_500)}, nil
+	m.files = append(m.files, attachmentIDs)
+	return &model.Message{ID: "m-1", ParentID: parentID, AuthorID: userID, Body: body, AttachmentIDs: attachmentIDs, CreatedAt: time.UnixMilli(1_700_000_000_500)}, nil
 }
+
+func (m *hmmMessages) CheckWriteAccess(context.Context, string, string, string) error {
+	return m.accessErr
+}
+
+// hmmFiles lets a test swap the attachment service behind the API.
+type hmmFiles struct{ service.MattermostFiles }
 
 type hmmDMs struct{ err error }
 
@@ -171,6 +181,8 @@ type botAPIFixture struct {
 	members   *hmmMembers
 	messages  *hmmMessages
 	dms       *hmmDMs
+	files     *hmmFiles
+	stored    *fakeAttachmentStore
 	bot       *model.User
 	botToken  string
 	adminJWT  string
@@ -187,14 +199,16 @@ func newBotAPIFixture(t *testing.T) *botAPIFixture {
 		members:  &hmmMembers{members: map[string]*model.ChannelMembership{}},
 		messages: &hmmMessages{},
 		dms:      &hmmDMs{},
+		stored:   newFakeAttachmentStore(),
 	}
+	f.files = &hmmFiles{service.NewAttachmentService(f.stored, keepTypeSigner{&fakeSigner{objects: map[string][]byte{}, objectTypes: map[string]string{}}}, nil)}
 	f.users.users["u-admin"] = &model.User{ID: "u-admin", SystemRole: model.SystemRoleAdmin, Status: "active", AuthProvider: model.AuthProviderOIDC}
 	f.users.users["u-member"] = &model.User{ID: "u-member", SystemRole: model.SystemRoleMember, Status: "active", AuthProvider: model.AuthProviderOIDC}
 	cache := newMockCache()
 	userSvc := service.NewUserService(f.users, cache, nil, nil)
 	f.bots = newHandlerBotStore(f.users)
 	f.botSvc = service.NewBotService(f.bots, f.users, userSvc, cache, nil)
-	mm := service.NewMattermostService(f.channels, f.members, f.users, f.messages, f.dms, hmmMarkup{})
+	mm := service.NewMattermostService(f.channels, f.members, f.users, f.messages, f.dms, hmmMarkup{}, f.files)
 	f.router = NewRouter(&Deps{
 		Auth: &AuthHandler{}, User: NewUserHandler(userSvc, nil),
 		Channel: &ChannelHandler{}, Conversation: &ConversationHandler{}, WS: &WSHandler{},

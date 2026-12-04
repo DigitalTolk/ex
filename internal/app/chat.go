@@ -223,7 +223,7 @@ func (a *App) buildChat(ctx context.Context) error {
 	c.messages.SetUserGroups(c.userGroups)
 	c.mentions.SetUserGroups(c.userGroups)
 	c.users.SetUserGroups(c.userGroups)
-	c.mattermost = service.NewMattermostService(c.channels, members, in.users, c.messages, c.conversations, c.webhooks)
+	c.mattermost = service.NewMattermostService(c.channels, members, in.users, c.messages, c.conversations, c.webhooks, c.attachments)
 
 	// ------------------------------------------------------------- Microsoft 365 (Graph)
 	// App-only Graph client keyed to the same Azure AD app registration the

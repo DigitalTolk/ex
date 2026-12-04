@@ -15,7 +15,8 @@ import (
 // whose token it holds. The handler speaks Mattermost's wire format; this
 // decides, through the same services the app uses, so a bot can do exactly
 // what a member could: create a channel (and own it), add people to a channel
-// it is in, post where it is a member, and message someone directly.
+// it is in, post (files too) where it is a member, and message someone
+// directly.
 
 // MattermostChannels is the channel side (ChannelService).
 type MattermostChannels interface {
@@ -27,6 +28,12 @@ type MattermostChannels interface {
 // MattermostMessages posts (MessageService).
 type MattermostMessages interface {
 	Send(ctx context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error)
+	CheckWriteAccess(ctx context.Context, userID, parentID, parentType string) error
+}
+
+// MattermostFiles stores what bots upload (AttachmentService).
+type MattermostFiles interface {
+	UploadForBot(ctx context.Context, p BotUploadParams) (*model.Attachment, error)
 }
 
 // MattermostDMs opens direct conversations (ConversationService).
@@ -53,10 +60,11 @@ type MattermostService struct {
 	messages      MattermostMessages
 	conversations MattermostDMs
 	markup        MarkupTranslator
+	files         MattermostFiles
 }
 
 // NewMattermostService wires the Mattermost API's service.
-func NewMattermostService(channels MattermostChannels, memberships MembershipGetter, users UserStore, messages MattermostMessages, conversations MattermostDMs, markup MarkupTranslator) *MattermostService {
+func NewMattermostService(channels MattermostChannels, memberships MembershipGetter, users UserStore, messages MattermostMessages, conversations MattermostDMs, markup MarkupTranslator, files MattermostFiles) *MattermostService {
 	return &MattermostService{
 		channels:      channels,
 		memberships:   memberships,
@@ -64,6 +72,7 @@ func NewMattermostService(channels MattermostChannels, memberships MembershipGet
 		messages:      messages,
 		conversations: conversations,
 		markup:        markup,
+		files:         files,
 	}
 }
 
@@ -101,17 +110,53 @@ func (s *MattermostService) AddChannelMember(ctx context.Context, actorID, chann
 }
 
 // CreatePost posts message to a channel or a direct conversation (Mattermost
-// calls both channels), as a reply when rootID names a thread. Mattermost
-// markup in the text becomes ex's.
-func (s *MattermostService) CreatePost(ctx context.Context, actorID, channelID, message, rootID string) (*model.Message, error) {
-	parentType := ParentChannel
+// calls both channels), as a reply when rootID names a thread, with the files
+// the bot uploaded (fileIDs). Mattermost markup in the text becomes ex's.
+func (s *MattermostService) CreatePost(ctx context.Context, actorID, channelID, message, rootID string, fileIDs []string) (*model.Message, error) {
+	parentType, err := s.parentType(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	return s.messages.Send(ctx, actorID, channelID, parentType, s.markup.TranslateMarkup(ctx, message), rootID, fileIDs...)
+}
+
+// BotFile is one file a bot uploads: its name and its bytes.
+type BotFile struct {
+	Name string
+	Data []byte
+}
+
+// UploadFiles stores files for the bot to post in channelID with CreatePost.
+// Like Mattermost it takes them only where the bot could post.
+func (s *MattermostService) UploadFiles(ctx context.Context, actorID, channelID string, files []BotFile) ([]*model.Attachment, error) {
+	parentType, err := s.parentType(ctx, channelID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.messages.CheckWriteAccess(ctx, actorID, channelID, parentType); err != nil {
+		return nil, err
+	}
+	out := make([]*model.Attachment, 0, len(files))
+	for _, f := range files {
+		a, err := s.files.UploadForBot(ctx, BotUploadParams{BotID: actorID, Filename: f.Name, Data: f.Data})
+		if err != nil {
+			return nil, fmt.Errorf("mattermost: upload %q: %w", f.Name, err)
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+// parentType tells a channel from a direct conversation, which Mattermost
+// calls a channel too.
+func (s *MattermostService) parentType(ctx context.Context, channelID string) (string, error) {
 	if _, err := s.channels.GetByID(ctx, channelID); err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
-			return nil, err
+			return "", err
 		}
-		parentType = ParentConversation
+		return ParentConversation, nil
 	}
-	return s.messages.Send(ctx, actorID, channelID, parentType, s.markup.TranslateMarkup(ctx, message), rootID)
+	return ParentChannel, nil
 }
 
 // DirectChannel opens (or finds) the direct conversation between the actor
