@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderMarkdown } from '@/lib/markdown';
+import { TagSearchProvider, useTagState } from '@/context/TagSearchContext';
 import { MessageRichAttachments } from './MessageRichAttachments';
 
 // Wrapped, not replaced: every test still renders real markdown, and the
@@ -303,5 +304,95 @@ describe('MessageRichAttachments with blocks', () => {
     expect(screen.getByText('deploy-bot')).toHaveClass('border-t');
     // An icon ex can't draw is left out, never ":name:".
     expect(bare).not.toHaveTextContent(':not_a_known_emoji:');
+  });
+});
+
+describe('MessageRichAttachments card header', () => {
+  it('draws a band in the card colour with a summary, a solid badge and a verdict column', () => {
+    render(
+      <MessageRichAttachments
+        attachments={[
+          {
+            rich: true,
+            color: 'danger',
+            header_style: 'band',
+            title: 'Deploy failed',
+            title_meta: '3 of 12 failed',
+            badge: { text: 'P1', color: 'red' },
+            verdict: { label: 'Failed', value: '3' },
+            text: 'Rolled back.',
+          },
+        ]}
+      />,
+    );
+    const card = screen.getByTestId('message-rich-attachment');
+    const verdict = screen.getByTestId('card-verdict');
+    // The verdict leads the card, in its tint, and replaces the title's status icon.
+    expect(card.firstElementChild).toBe(verdict);
+    expect(verdict).toHaveClass('bg-rt-red-bg');
+    expect(within(verdict).getByRole('img', { name: 'Error' })).toHaveClass('text-rt-red');
+    expect(within(verdict).getByText('Failed')).toHaveClass('uppercase', 'text-rt-red');
+    expect(within(verdict).getByText('3')).toHaveClass('text-2xl');
+    expect(screen.queryByTestId('card-status-icon')).toBeNull();
+    const title = screen.getByTestId('card-title');
+    expect(title).toHaveClass('bg-rt-red-bg', '-mx-4');
+    expect(within(title).getByText('3 of 12 failed')).toHaveClass('text-muted-foreground');
+    // On a strip in its own colour the badge is filled, so it doesn't vanish.
+    expect(within(title).getByTestId('block-badge')).toHaveClass('bg-rt-red', 'text-background');
+  });
+
+  it('keeps a badge of another colour light on a band, and the status icon without a verdict', () => {
+    render(
+      <MessageRichAttachments
+        attachments={[{ rich: true, color: 'good', header_style: 'band', title: 'Nightly', badge: { text: 'Beta', color: 'blue' } }]}
+      />,
+    );
+    const title = screen.getByTestId('card-title');
+    expect(title).toHaveClass('bg-rt-green-bg');
+    expect(within(title).getByTestId('block-badge')).toHaveClass('bg-rt-blue-bg', 'text-rt-blue');
+    expect(within(title).getByTestId('card-status-icon')).toBeInTheDocument();
+    expect(screen.queryByTestId('card-verdict')).toBeNull();
+  });
+
+  it('draws no band or verdict on a card without a colour, and a light badge without a band', () => {
+    render(
+      <MessageRichAttachments
+        attachments={[
+          { rich: true, header_style: 'band', verdict: { label: 'Done' }, title: 'Plain', badge: { text: 'Info', color: 'gray' } },
+          { rich: true, color: 'good', badge: { text: 'Ok', color: 'green' }, title: 'Unbanded' },
+        ]}
+      />,
+    );
+    const [plain, unbanded] = screen.getAllByTestId('card-title');
+    expect(plain.className).not.toMatch(/bg-rt-/);
+    expect(screen.queryByTestId('card-verdict')).toBeNull();
+    expect(screen.queryByText('Done')).toBeNull();
+    expect(within(unbanded).getByTestId('block-badge')).toHaveClass('bg-rt-green-bg');
+  });
+
+  it('draws a verdict with only its icon when it has no label or value, and leads an untitled card with it', () => {
+    render(<MessageRichAttachments attachments={[{ rich: true, color: 'warning', verdict: {}, text: 'Disk at 91%' }]} />);
+    const card = screen.getByTestId('message-rich-attachment');
+    const verdict = screen.getByTestId('card-verdict');
+    expect(card).toHaveClass('flex');
+    expect(verdict).toHaveTextContent('');
+    expect(within(verdict).getByRole('img', { name: 'Warning' })).toBeInTheDocument();
+    // The verdict stands in for the status icon a titleless card leads with.
+    expect(screen.queryByTestId('card-status-icon')).toBeNull();
+    expect(screen.queryByTestId('card-title')).toBeNull();
+  });
+
+  it("opens a #tag's search from a reader's card text", () => {
+    function TagProbe() {
+      return <output data-testid="active-tag">{useTagState().activeTag ?? ''}</output>;
+    }
+    render(
+      <TagSearchProvider>
+        <MessageRichAttachments attachments={[{ rich: true, text: 'Deployed #release' }]} currentUserId="u-1" />
+        <TagProbe />
+      </TagSearchProvider>,
+    );
+    fireEvent.click(screen.getByTestId('hashtag-pill'));
+    expect(screen.getByTestId('active-tag')).toHaveTextContent('release');
   });
 });

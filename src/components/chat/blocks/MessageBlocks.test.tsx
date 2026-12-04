@@ -8,6 +8,8 @@ import { noteReceipt, useActionReceipts } from '@/stores/action-receipts';
 // includes its first import.
 import '@/components/apps/SentDetailsDialog';
 import { BlockList, MessageBlockScope } from './MessageBlocks';
+import { BlockScope } from './blockScope';
+import { TagSearchProvider, useTagState } from '@/context/TagSearchContext';
 
 const mockApiFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/api', () => ({ apiFetch: (...args: unknown[]) => mockApiFetch(...args) }));
@@ -194,6 +196,161 @@ describe('BlockList', () => {
     expect(screen.getByTestId('block-button-p').className).toContain('bg-primary');
     expect(screen.getByTestId('block-button-d').className).toContain('text-destructive');
     expect(screen.getByTestId('block-button-o').className).toContain('border-border');
+  });
+
+  it('draws a link-style button as plain link text that opens its url', () => {
+    render(
+      <BlockList
+        blocks={[{ type: 'actions', block_id: 'r', elements: [button('docs', { style: 'link', url: 'https://ex.test/docs', text: label('Read the docs') })] }]}
+      />,
+    );
+    const link = screen.getByRole('link', { name: 'Read the docs' });
+    expect(link).toHaveAttribute('href', 'https://ex.test/docs');
+    expect(link.className).toContain('text-link');
+    expect(link.className).not.toContain('border-border');
+  });
+
+  it('draws a labelled divider as a named separator, and a bare one as a rule', () => {
+    render(
+      <BlockList
+        blocks={[
+          { type: 'divider', block_id: 'd1', text: label('Details') },
+          { type: 'divider', block_id: 'd2' },
+        ]}
+      />,
+    );
+    const named = screen.getByRole('separator', { name: 'Details' });
+    expect(named).toHaveTextContent('Details');
+    expect(named.tagName).toBe('DIV');
+    expect(screen.getByTestId('message-blocks').querySelector('hr')).not.toBeNull();
+  });
+
+  it('draws every status and layout block through the list', () => {
+    const text = (t: string) => ({ type: 'text' as const, text: t });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <BlockList
+          blocks={[
+            { type: 'facts', block_id: 'b1', variant: 'inline', items: [{ spans: [text('fact')] }] },
+            { type: 'progress', block_id: 'b2', items: [{ count: 1, color: 'green' }] },
+            { type: 'stats', block_id: 'b3', items: [{ label: 'stat', value: '1' }] },
+            { type: 'details', block_id: 'b4', items: [{ label: 'detail' }] },
+            { type: 'checklist', block_id: 'b5', items: [{ status: 'pass', spans: [text('check')] }] },
+            { type: 'steps', block_id: 'b6', items: [{ status: 'pass', label: 'step' }] },
+            { type: 'timeline', block_id: 'b7', items: [{ timestamp: 1761058323, color: 'blue', spans: [text('event')] }] },
+            { type: 'people', block_id: 'b8', variant: 'list', items: [{ name: 'person' }] },
+            { type: 'links', block_id: 'b9', items: [{ url: 'https://ex.test', text: 'link' }] },
+            { type: 'event', block_id: 'b10', text: label('meeting'), start: 1761058323 },
+            { type: 'record', block_id: 'b11', text: label('record'), color: 'blue' },
+            { type: 'review', block_id: 'b12', content: [{ type: 'paragraph', spans: [text('review')] }] },
+            { type: 'quote', block_id: 'b13', content: [{ type: 'paragraph', spans: [text('quote')] }] },
+            { type: 'list', block_id: 'b14', items: [{ text: 'row' }] },
+            { type: 'tabs', block_id: 'b15', tabs: [{ label: 'tab', blocks: [] }] },
+            { type: 'changes', block_id: 'b16', items: [{ label: 'change', to: 'new' }] },
+            { type: 'line_items', block_id: 'b17', items: [{ text: 'line' }] },
+            { type: 'bars', block_id: 'b18', items: [{ text: 'bar', color: 'red' }] },
+            { type: 'agenda', block_id: 'b19', items: [{ timestamp: 1761058323, color: 'gray', spans: [text('slot')] }] },
+          ]}
+        />
+      </QueryClientProvider>,
+    );
+    for (const id of ['facts', 'progress', 'stats', 'details', 'checklist', 'steps', 'timeline', 'links', 'event', 'record', 'list', 'tabs', 'changes', 'line-items', 'bars', 'agenda']) {
+      expect(screen.getByTestId(`block-${id}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('block-people')).toHaveTextContent('person');
+    expect(screen.getAllByTestId('block-review').map((r) => r.textContent)).toEqual(['review', 'quote']);
+  });
+});
+
+describe('tabs', () => {
+  const pane = (t: string): Block[] => [{ type: 'section', block_id: `s-${t}`, text: label(`${t} pane`) }];
+  const tabs: Block = {
+    type: 'tabs',
+    block_id: 't',
+    tabs: [
+      { label: 'Summary', blocks: pane('Summary') },
+      { label: 'Logs', blocks: pane('Logs') },
+      { label: 'Owners', blocks: pane('Owners') },
+    ],
+  };
+  const tab = (name: string) => screen.getByRole('tab', { name });
+
+  it('shows one pane at a time and switches on a click', () => {
+    render(<BlockList blocks={[tabs]} />);
+    expect(tab('Summary')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Summary')).toHaveAttribute('tabIndex', '0');
+    expect(tab('Logs')).toHaveAttribute('tabIndex', '-1');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveTextContent('Summary pane');
+    expect(panel).toHaveAttribute('aria-labelledby', tab('Summary').id);
+    expect(tab('Summary')).toHaveAttribute('aria-controls', panel.id);
+    // Only the open pane is drawn.
+    expect(screen.queryByText('Logs pane')).toBeNull();
+
+    fireEvent.click(tab('Logs'));
+    expect(tab('Logs')).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Summary')).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Logs pane');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab('Logs').id);
+    expect(screen.queryByText('Summary pane')).toBeNull();
+  });
+
+  it('moves between tabs with the arrow keys, Home and End, wrapping at either end', () => {
+    render(<BlockList blocks={[tabs]} />);
+    const press = (name: string, key: string) => fireEvent.keyDown(tab(name), { key });
+    const shown = () => screen.getByRole('tabpanel').textContent;
+
+    press('Summary', 'ArrowRight');
+    expect(tab('Logs')).toHaveFocus();
+    expect(shown()).toBe('Logs pane');
+    press('Logs', 'ArrowLeft');
+    expect(tab('Summary')).toHaveFocus();
+    // Past the first tab is the last, and past the last the first.
+    press('Summary', 'ArrowLeft');
+    expect(tab('Owners')).toHaveFocus();
+    expect(shown()).toBe('Owners pane');
+    press('Owners', 'ArrowRight');
+    expect(tab('Summary')).toHaveFocus();
+    press('Summary', 'End');
+    expect(tab('Owners')).toHaveFocus();
+    press('Owners', 'Home');
+    expect(tab('Summary')).toHaveFocus();
+    expect(shown()).toBe('Summary pane');
+
+    // Any other key is left alone (Tab still leaves the tab list).
+    const other = fireEvent.keyDown(tab('Summary'), { key: 'Tab' });
+    expect(other).toBe(true);
+    expect(tab('Summary')).toHaveAttribute('aria-selected', 'true');
+    // A key the tabs handle is theirs: the page doesn't scroll.
+    expect(fireEvent.keyDown(tab('Summary'), { key: 'ArrowRight' })).toBe(false);
+  });
+});
+
+describe('a #tag in block text', () => {
+  function TagProbe() {
+    const { activeTag } = useTagState();
+    return <output data-testid="active-tag">{activeTag ?? ''}</output>;
+  }
+
+  it('opens its search from inside a message, and stays text in a preview', () => {
+    const blocks: Block[] = [{ type: 'section', block_id: 's', text: { type: 'markdown', text: 'Shipped #release today' } }];
+    const value = { interactive: true, appButtons: true, idPrefix: 'msg-m1', currentUserId: 'u-alice', act: async () => {} };
+    const { unmount } = render(
+      <TagSearchProvider>
+        <BlockScope.Provider value={value}>
+          <BlockList blocks={blocks} />
+        </BlockScope.Provider>
+        <TagProbe />
+      </TagSearchProvider>,
+    );
+    fireEvent.click(screen.getByTestId('hashtag-pill'));
+    expect(screen.getByTestId('active-tag')).toHaveTextContent('release');
+    unmount();
+
+    render(<BlockList blocks={blocks} />);
+    expect(screen.queryByTestId('hashtag-pill')).toBeNull();
+    expect(screen.getByText(/#release/)).toBeInTheDocument();
   });
 });
 
