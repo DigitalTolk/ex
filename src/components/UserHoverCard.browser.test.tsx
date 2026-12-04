@@ -150,12 +150,13 @@ describe('UserHoverCard browser', () => {
     expect(document.body.textContent).toContain('Boss Person');
   });
 
-  it('orders rows as contact info (Email, Phone, Manager) then the time group — matching the Directory page', async () => {
+  it('orders rows as contact info (Email, Phone, Department, Manager) then the time group — matching the Directory page', async () => {
     apiFetchMock.mockResolvedValue({
       id: 'u-1',
       displayName: 'Alice',
       email: 'alice@example.com',
       phone: '+46 70 123 45 67',
+      department: 'Engineering',
       manager: { displayName: 'Boss Person' },
       timeZone: 'Asia/Tokyo',
       lastSeenAt: '2026-07-13T10:00:00Z',
@@ -172,7 +173,8 @@ describe('UserHoverCard browser', () => {
     (document.querySelector('[data-testid="order-trigger"]') as HTMLElement).click();
     await expect.element(page.getByText('Boss Person')).toBeVisible();
     const labels = Array.from(document.querySelectorAll('dl dt')).map((d) => d.textContent);
-    expect(labels).toEqual(['Email', 'Phone', 'Manager', 'Local time', 'Timezone', 'Last seen']);
+    expect(labels).toEqual(['Email', 'Phone', 'Department', 'Manager', 'Local time', 'Timezone', 'Last seen']);
+    expect(document.querySelector('[data-testid="hover-card-department"]')!.textContent).toBe('Engineering');
   });
 
   it('omits the phone and manager rows when the directory attributes are absent', async () => {
@@ -285,5 +287,67 @@ describe('UserHoverCard browser', () => {
     await expect
       .poll(() => showToastMock.mock.calls.some(([msg]) => msg === 'Could not open the conversation — please try again.'))
       .toBe(true);
+  });
+
+  // Every row shares one label column, sized to the widest label, so values
+  // line up whatever each row holds. Squads are all listed: on the last row
+  // they may wrap, between handles and never inside one. The card is 320px on
+  // desktop (the phone sheet is full width).
+  describe('details rows', () => {
+    const many = ['leadership', 'product-management', 'product-translation-bar', 'platform-engineering-and-reliability'];
+    const openCard = async (squads: string[], trigger: string) => {
+      apiFetchMock.mockImplementation((path: string) =>
+        Promise.resolve(
+          path.endsWith('/usergroups')
+            ? squads.map((handle) => ({ id: `group-${handle}`, handle }))
+            : { id: 'u-1', displayName: 'Alice', email: 'alice@example.com', department: 'Business Operations', lastSeenAt: '2026-07-13T10:00:00Z', status: 'active' },
+        ),
+      );
+      await render(
+        <Wrap>
+          <UserHoverCard userId="u-1" displayName="Alice">
+            <span data-testid={trigger}>Alice</span>
+          </UserHoverCard>
+        </Wrap>,
+      );
+      (document.querySelector(`[data-testid="${trigger}"]`) as HTMLElement).click();
+      await expect.element(page.getByTestId('hover-card-usergroups')).toBeVisible();
+    };
+    const card = () => document.querySelector('[data-testid="popover-portal"]') as HTMLElement;
+    const rects = (selector: string) => Array.from(document.querySelectorAll(selector)).map((el) => el.getBoundingClientRect());
+
+    it('lines every label and every value up in the same two columns', async () => {
+      await openCard(['eng', 'eng-dope'], 'rows-aligned');
+      const labels = rects('dl dt');
+      const values = rects('dl dd');
+      expect(labels.length).toBeGreaterThan(2);
+      expect(new Set(labels.map((r) => r.left)).size).toBe(1);
+      expect(new Set(labels.map((r) => r.width)).size).toBe(1);
+      expect(new Set(values.map((r) => r.left)).size).toBe(1);
+      expect(new Set(values.map((r) => r.width)).size).toBe(1);
+      expect(document.querySelector('[data-testid="hover-card-usergroups"]')!.previousElementSibling!.textContent).toBe('Squads');
+      if (card().dataset.mobileSheet !== 'true') {
+        expect(card().getBoundingClientRect().width).toBeCloseTo(320, 1);
+      }
+    });
+
+    it('lists every squad, wrapping between handles and never inside one', async () => {
+      await openCard(many, 'rows-squads');
+      const squads = document.querySelector('[data-testid="hover-card-usergroups"]') as HTMLElement;
+      expect(squads.textContent).toBe(many.map((h) => `@${h}`).join(', '));
+      const handles = Array.from(squads.querySelectorAll('span'));
+      expect(handles.map((h) => h.textContent)).toEqual(many.map((h) => `@${h}`));
+      // Too long for one line: the row wraps, and each handle stays on one.
+      const lineHeight = rects('dl dt')[0].height;
+      expect(squads.getBoundingClientRect().height).toBeGreaterThan(lineHeight * 1.5);
+      const lines = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+      };
+      for (const h of handles) expect(lines(h)).toBe(1);
+      // The label stays on one line beside it.
+      expect(lines(squads.previousElementSibling!)).toBe(1);
+    });
   });
 });

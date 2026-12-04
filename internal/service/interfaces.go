@@ -217,6 +217,9 @@ type TokenStore interface {
 	// DeleteRefreshTokenFamily revokes every token of one login session.
 	DeleteRefreshTokenFamily(ctx context.Context, userID, familyID string) error
 	DeleteAllRefreshTokensForUser(ctx context.Context, userID string) error
+	// CountRefreshTokensForUser counts what DeleteAllRefreshTokensForUser
+	// would delete.
+	CountRefreshTokensForUser(ctx context.Context, userID string) (int, error)
 }
 
 // Cache defines cache operations used by the service layer.

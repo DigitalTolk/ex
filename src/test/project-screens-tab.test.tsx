@@ -69,11 +69,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderTab(screens: ScreenView[] = []) {
+function renderTab(screens: ScreenView[] = [], readOnly?: boolean) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <ScreensTab projectKey="acme" screens={screens} />
+      <ScreensTab projectKey="acme" screens={screens} readOnly={readOnly} />
     </QueryClientProvider>,
   );
 }
@@ -252,5 +252,38 @@ describe('ScreensTab gallery', () => {
     fireEvent.click(card.getByRole('button', { name: 'Delete screen' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete screen' }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Delete failed'));
+  });
+});
+
+describe('ScreensTab for a reader without edit rights', () => {
+  it('offers no dropzone or file picker and ignores pasted screenshots', async () => {
+    renderTab([], true);
+    expect(screen.getByTestId('screens-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('screens-dropzone')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('screens-file-input')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'choose files' })).not.toBeInTheDocument();
+    const paste = new Event('paste') as ClipboardEvent;
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [png('pasted.png')] } });
+    await act(async () => {
+      window.dispatchEvent(paste);
+    });
+    expect(screen.queryByTestId('screen-draft')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'New screens' })).not.toBeInTheDocument();
+  });
+
+  it('shows the gallery and full-size view without edit, replace or delete', async () => {
+    renderTab(screenFixtures(), true);
+    for (const id of ['s1', 's2', 's3']) {
+      const card = within(screen.getByTestId(`screen-${id}`));
+      expect(card.queryByRole('button', { name: 'Edit labels' })).not.toBeInTheDocument();
+      expect(card.queryByRole('button', { name: 'Replace screenshot' })).not.toBeInTheDocument();
+      expect(card.queryByRole('button', { name: 'Delete screen' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId(`screen-replace-${id}`)).not.toBeInTheDocument();
+    }
+    expect(await within(screen.getByTestId('screen-s1')).findByText(/Bob ·/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View Home (desktop)' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('img', { name: 'Landing page' })).toHaveAttribute('src', '/m/a1');
+    expect(calls).toEqual([]);
   });
 });

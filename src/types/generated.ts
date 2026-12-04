@@ -1180,6 +1180,47 @@ export interface RefreshToken {
    */
   authTime?: string /* RFC3339 */;
 }
+/**
+ * SessionRevocation is the outcome of signing every account out at once.
+ */
+export interface SessionRevocation {
+  /**
+   * SignedOut counts the accounts that had a session and lost it.
+   */
+  signedOut: number /* int */;
+  /**
+   * Sessions counts the refresh tokens deleted, rotated ones included.
+   */
+  sessions: number /* int */;
+  /**
+   * Failed counts the accounts whose sessions could not be revoked. Running
+   * it again retries them; accounts already signed out are skipped.
+   */
+  failed: number /* int */;
+}
+/**
+ * SessionRevocationState is where a queued sign-everyone-out run is.
+ */
+export type SessionRevocationState = string;
+export const SessionRevocationQueued: SessionRevocationState = "queued";
+export const SessionRevocationRunning: SessionRevocationState = "running";
+export const SessionRevocationDone: SessionRevocationState = "done";
+/**
+ * SessionRevocationFailed means the run gave up after its retries; some
+ * accounts may still be signed in.
+ */
+export const SessionRevocationFailed: SessionRevocationState = "failed";
+/**
+ * SessionRevocationRun is one queued sign-everyone-out run.
+ */
+export interface SessionRevocationRun {
+  id: string;
+  state: SessionRevocationState;
+  /**
+   * Result is set once the run is done.
+   */
+  result?: SessionRevocation;
+}
 
 //////////
 // source: blocks.go
@@ -1296,15 +1337,98 @@ export const BlockTimeline = "timeline";
  */
 export const BlockPeople = "people";
 /**
- * BlockLinks is a list of links, each with an icon, a title and a quiet
- * second line (where it goes). Nothing is fetched to draw it.
+ * BlockList is general rows: each may lead with an icon, a person's
+ * picture or a status mark, has a title and a quiet second line, may end
+ * with a value, and may link somewhere. Variant "plain" drops the
+ * dividers; Footer rows (label and value) close it, the last one bold.
+ * Links, line items, files, tasks and contacts are all lists.
+ */
+export const BlockList = "list";
+/**
+ * BlockRecord heads one thing (a lead, a ticket, an event): a tile with
+ * its initial, an emoji or, given Start, the date; a title, a subtitle
+ * (or the time range, given Start), a badge and label and value rows.
+ */
+export const BlockRecord = "record";
+/**
+ * BlockQuote is words someone said, set apart: rich text, an optional
+ * attribution (a person or a name, with a role) and an optional 1 to 5
+ * star rating.
+ */
+export const BlockQuote = "quote";
+/**
+ * BlockBars is a ranked list drawn as horizontal bars: each a label, a
+ * count and a bar sized against the largest.
+ */
+export const BlockBars = "bars";
+/**
+ * Ready-made layouts for common cases, built on the general blocks'
+ * checks: links (rows with an icon tile, a title and where it goes),
+ * line_items (lines with a note and an amount, then totals), agenda
+ * (a schedule grouped by day), event (a date tile, a title, the time
+ * range and facts) and review (a quote with stars).
+ * BlockTabs is 2 to 5 labelled panes, one shown at a time (Summary,
+ * Details, Logs); each holds the blocks a column may hold.
+ */
+export const BlockTabs = "tabs";
+/**
+ * BlockChanges is what changed: rows of a label with its value before
+ * and after (a value only before was removed, only after was added).
+ */
+export const BlockChanges = "changes";
+/**
+ * Block kinds a message can carry (Slack's Block Kit, the subset ex draws).
+ * The service layer drops any other kind when it normalizes a payload.
  */
 export const BlockLinks = "links";
 /**
- * BlockEvent is a dated thing: a date tile, a title, the time range in
- * the reader's zone and up to 6 facts (where, who).
+ * Block kinds a message can carry (Slack's Block Kit, the subset ex draws).
+ * The service layer drops any other kind when it normalizes a payload.
+ */
+export const BlockLineItems = "line_items";
+/**
+ * Block kinds a message can carry (Slack's Block Kit, the subset ex draws).
+ * The service layer drops any other kind when it normalizes a payload.
+ */
+export const BlockAgenda = "agenda";
+/**
+ * Block kinds a message can carry (Slack's Block Kit, the subset ex draws).
+ * The service layer drops any other kind when it normalizes a payload.
  */
 export const BlockEvent = "event";
+/**
+ * Block kinds a message can carry (Slack's Block Kit, the subset ex draws).
+ * The service layer drops any other kind when it normalizes a payload.
+ */
+export const BlockReview = "review";
+/**
+ * List variants.
+ */
+export const ListDivided = "divided";
+/**
+ * List variants.
+ */
+export const ListPlain = "plain";
+/**
+ * Timeline variants: events (a time each, one line) or a schedule (start
+ * and end, grouped by day).
+ */
+export const TimelineEvents = "events";
+/**
+ * Timeline variants: events (a time each, one line) or a schedule (start
+ * and end, grouped by day).
+ */
+export const TimelineSchedule = "schedule";
+/**
+ * Details variants: one label and value per row, or a grid of two pairs
+ * per row.
+ */
+export const DetailsRows = "rows";
+/**
+ * Details variants: one label and value per row, or a grid of two pairs
+ * per row.
+ */
+export const DetailsGrid = "grid";
 /**
  * People variants.
  */
@@ -1362,11 +1486,18 @@ export interface BlockBadge {
  *   - checklist: Status, Text or Spans, Meta (right, e.g. "41s") and Detail
  *     (a monospace line under the item).
  *   - steps: Status, Label and Meta.
- *   - timeline: Timestamp (Unix seconds), Color (the dot), Text or Spans,
- *     and Detail (a quiet line under it).
+ *   - timeline: Timestamp (Unix seconds), End (a schedule's), Color, Text
+ *     or Spans, Label (a schedule's second line) and Detail (a quiet line).
  *   - people: User (an ID or email in; the ID out) with Name (the display
  *     name ex resolved), and Label (their role).
- *   - links: URL, Text (the title), Label (the second line) and Icon.
+ *   - list: one lead (Icon with Color for its tile, User for a picture, or
+ *     Status for a mark), Text or Spans (the title; Text only with a URL),
+ *     Label (the second line), Value (at the end) and URL.
+ *   - record: Label and Text or Spans, as details.
+ *   - quote's author: User, or Text for someone outside ex, and Label.
+ *   - footer rows (list): Label and Value.
+ *   - bars: Text (the label), Count, Value (how to show the count, else the
+ *     number) and Color.
  * On the way in, Text is a plain shorthand for a single text span; ex stores
  * Spans.
  */
@@ -1391,6 +1522,32 @@ export interface BlockItem {
   user?: string;
   name?: string;
   url?: string;
+  /**
+   * End is a schedule slot's end, Unix seconds.
+   */
+  end?: number /* int64 */;
+  /**
+   * From and To are a changes row's values before and after.
+   */
+  from?: string;
+  to?: string;
+  /**
+   * Copy gives a list or details row a button that copies its value.
+   */
+  copy?: boolean;
+  /**
+   * Spark is a stats tile's trend line (2 to 30 values); Progress its goal
+   * bar, 0 to 1 (nil for none: 0 is a goal not yet started).
+   */
+  spark?: number /* float64 */[];
+  progress?: number /* float64 */;
+}
+/**
+ * BlockTab is one pane of a tabs block.
+ */
+export interface BlockTab {
+  label: string;
+  blocks?: Blocks;
 }
 /**
  * Chart kinds.
@@ -1530,7 +1687,7 @@ export interface RichItem {
  *     (the person's display name, the channel's slug) for drawing.
  *   - emoji: Name, like "rocket".
  *   - date: Timestamp (Unix seconds) shown in each reader's own time zone
- *     through Format's {date_short}, {date}, {date_long} and {time}, with
+ *     through Format's {date_short}, {date}, {date_long}, {time} and {relative}, with
  *     Fallback for places that can't.
  *   - pill: Text in a small coloured label (Color).
  */
@@ -1845,10 +2002,32 @@ export interface Block {
   variant?: string;
   total?: number /* float64 */;
   /**
-   * Start and End are an event's time range, Unix seconds (End optional).
+   * Start and End date a record, Unix seconds (End optional).
    */
   start?: number /* int64 */;
   end?: number /* int64 */;
+  /**
+   * Subtitle and Badge head a record; Rating (1 to 5, 0 for none) and
+   * Author belong to a quote; Footer rows close a list.
+   */
+  subtitle?: string;
+  badge?: BlockBadge;
+  rating?: number /* int */;
+  author?: BlockItem;
+  footer?: BlockItem[];
+  /**
+   * Totals close a line_items block (a list's footer, by its own name).
+   */
+  totals?: BlockItem[];
+  /**
+   * Tabs are a tabs block's panes.
+   */
+  tabs?: BlockTab[];
+  /**
+   * CollapseAfter shows a list, checklist, timeline or details block's
+   * first rows and folds the rest behind "Show more" (0: show all).
+   */
+  collapse_after?: number /* int */;
 }
 /**
  * Blocks is a message's (or an attachment's) layout. DynamoDB stores it as
@@ -1982,6 +2161,30 @@ export interface CodingProject {
    */
   uiLibrary?: string;
   /**
+   * Instructions are what agents should know to work on the product: how
+   * to run and test it, conventions, things to avoid. Teammates write them
+   * (in CliffHub); every coding and design run on the project reads them.
+   */
+  instructions?: string;
+  /**
+   * AgentEmails are the people (by lowercased email) allowed to have the
+   * dev agent work on a CliffHub-linked project; empty means nobody. Not
+   * used for a project ex holds alone.
+   */
+  agentEmails?: string[];
+  /**
+   * SystemID links the project to its CliffHub system, the source of truth
+   * for everything above: ex keeps this row as a cached copy, refreshed by
+   * the project sync. Empty for a project ex has not linked yet.
+   */
+  systemID?: string;
+  /**
+   * Archived is set when the linked system is archived or deleted in
+   * CliffHub. The row stays (tasks and screens still point at it) but the
+   * Projects page no longer lists it.
+   */
+  archived?: boolean;
+  /**
    * No channel here on purpose: a project has one channel PER REQUESTER,
    * derived from (project key, requester id) — see service.ProjectChannelID.
    * Rows written before 2026-09-21 carry a channelID attribute for the old
@@ -2038,6 +2241,10 @@ export const ScreenImageMaxBytes = 8 << 20;
  */
 export const ProjectUILibraryMaxLen = 300;
 /**
+ * ProjectInstructionsMaxLen caps the agent instructions.
+ */
+export const ProjectInstructionsMaxLen = 8000;
+/**
  * ProjectThemeMaxBytes caps an uploaded theme stylesheet (globals.css).
  */
 export const ProjectThemeMaxBytes = 256 << 10;
@@ -2092,6 +2299,12 @@ export interface ProjectRepo {
    * DefaultBranch, when known (learned by the runner from origin/HEAD).
    */
   defaultBranch?: string;
+  /**
+   * URL and Label are the repo link as CliffHub holds it, kept so a write
+   * back to CliffHub returns the same link and label it read.
+   */
+  url?: string;
+  label?: string;
 }
 /**
  * Repo roles.
@@ -3568,12 +3781,14 @@ export interface User {
    */
   botDescription?: string;
   /**
-   * Phone and Manager are directory attributes synced from Microsoft 365
-   * at SSO login when the Graph integration is enabled. They are owned by
-   * the directory (read-only in the app) and shown on profile surfaces.
+   * Phone, Manager and Department are directory attributes synced from
+   * Microsoft 365 at SSO login and by the directory sweep when the Graph
+   * integration is enabled. They are owned by the directory (read-only in
+   * the app) and shown on profile surfaces.
    */
   phone?: string;
   manager?: UserManager;
+  department?: string;
   /**
    * Kind discriminates humans ("") from agent instances ("agent"). Agents
    * are the same kind of thing as a human user — member lists, mentions,

@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import type { MessageAttachment } from '@/types';
 import { renderMarkdown } from '@/lib/markdown';
 import { externalHref, isSafeUrl } from '@/lib/url-safety';
@@ -8,8 +8,10 @@ import { CircleCheck, CircleDot, CircleX, Info, TriangleAlert, type LucideIcon }
 import type { RichColor } from '@/types';
 import { cardClass, cardTint, HUE_TEXT, TINT } from '@/lib/card-tint';
 import { Badge } from '@/components/chat/blocks/StatusBlocks';
-import { useMentionOpts } from '@/components/chat/blocks/mention-opts';
+import { useTagOpen } from '@/context/TagSearchContext';
+import type { RenderOpts } from '@/lib/markdown';
 import { cn } from '@/lib/utils';
+import { useMentionRenderOpts } from '@/components/chat/mention-render-opts';
 
 // Image src must be a real fetchable URL — http(s) only. isSafeUrl also admits
 // mailto (fine for links, not images), so narrow it here. The backend already
@@ -23,10 +25,8 @@ function safeImg(url?: string): string | undefined {
 // One markdown field of a webhook card. Memoized on its text: the message row
 // re-renders for hover, reactions and presence, and re-parsing every field of
 // every card on each of those was pure waste — the text did not change.
-// Mentions in it open the same cards as in a message (useMentionOpts).
-const MarkdownField = memo(function MarkdownField({ text, className }: { text: string; className: string }) {
-  const opts = useMentionOpts();
-  return <div className={className}>{renderMarkdown(text, opts)}</div>;
+const MarkdownField = memo(function MarkdownField({ text, className, mentions }: { text: string; className: string; mentions?: RenderOpts }) {
+  return <div className={className}>{renderMarkdown(text, mentions)}</div>;
 });
 
 // The meaning of a card's colour as a shape, so it never rests on colour
@@ -64,7 +64,17 @@ function CardLead({ att }: { att: MessageAttachment }) {
   const tint = cardTint(att.color);
   if (!tint) return null;
   const Icon = STATUS_ICON[tint];
-  return <Icon className={`h-[18px] w-[18px] shrink-0 ${HUE_TEXT[tint]}`} role="img" aria-label={STATUS_LABEL[tint]} data-testid="card-status-icon" />;
+  // Solid: the shape filled with the card's hue (--card-hue, set on the
+  // card), its glyph cut out in the card's surface colour.
+  return (
+    <Icon
+      className="h-5 w-5 shrink-0 fill-[var(--card-hue)] text-background"
+      strokeWidth={2.25}
+      role="img"
+      aria-label={STATUS_LABEL[tint]}
+      data-testid="card-status-icon"
+    />
+  );
 }
 
 // The verdict column: the outcome in the card's colour on its left edge,
@@ -83,7 +93,21 @@ function VerdictColumn({ att, tint }: { att: MessageAttachment; tint: RichColor 
   );
 }
 
-export function MessageRichAttachments({ attachments, onContentHeightChange }: { attachments?: MessageAttachment[]; onContentHeightChange?: () => void }) {
+export function MessageRichAttachments({
+  attachments,
+  currentUserId,
+  onContentHeightChange,
+}: {
+  attachments?: MessageAttachment[];
+  // The reader, in a message: card text draws mentions as the body does.
+  // Without one (the builder's preview) the pills are plain.
+  currentUserId?: string;
+  onContentHeightChange?: () => void;
+}) {
+  const reader = useMentionRenderOpts(currentUserId, '');
+  // A #tag in card text opens its search, as in a message body.
+  const { openTag } = useTagOpen();
+  const mentions = useMemo<RenderOpts | undefined>(() => (currentUserId ? { ...reader, onTagClick: openTag } : undefined), [currentUserId, reader, openTag]);
   if (!attachments?.length) return null;
   return (
     // Capped so a card reads as one card on a wide screen, not a banner.
@@ -95,7 +119,7 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
         return (
         <div key={index} className="space-y-1.5">
           {/* Pretext is the line above the card, as in Slack. */}
-          {att.pretext && <MarkdownField className="text-sm prose-message" text={att.pretext} />}
+          {att.pretext && <MarkdownField className="text-sm prose-message" text={att.pretext} mentions={mentions} />}
           <div
             data-testid="message-rich-attachment"
             // One card for every webhook, classic or rich: the page's surface,
@@ -140,7 +164,7 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
                   {att.badge && <Badge badge={att.badge} solid={!!band && att.badge.color === band} />}
                 </div>
               )}
-              {att.text && <MarkdownField className="text-sm prose-message" text={att.text} />}
+              {att.text && <MarkdownField className="text-sm prose-message" text={att.text} mentions={mentions} />}
               {att.fields?.length ? (
                 <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
                   {att.fields.map((field, fieldIndex) => (
@@ -148,7 +172,7 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
                       {field.title && <dt className="text-xs font-medium text-muted-foreground">{field.title}</dt>}
                       {field.value && (
                         <dd>
-                          <MarkdownField className="text-sm prose-message" text={field.value} />
+                          <MarkdownField className="text-sm prose-message" text={field.value} mentions={mentions} />
                         </dd>
                       )}
                     </div>

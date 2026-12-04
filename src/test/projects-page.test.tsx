@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ProjectsPage from '@/pages/ProjectsPage';
-import type { ProjectSummary } from '@/hooks/useProjects';
+import type { ProjectSource, ProjectSummary } from '@/hooks/useProjects';
 
 type ApiInit = { method?: string; body?: string };
 const mockApiFetch = vi.fn<(path: string, init?: ApiInit) => Promise<unknown>>();
@@ -11,6 +11,14 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   apiFetch: (path: string, init?: ApiInit) => mockApiFetch(path, init),
 }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
+  showToast,
+}));
+// Only an admin may add a project; each test says who is signed in.
+const mockUser = vi.hoisted(() => ({ current: null as { id: string; systemRole: string } | null }));
+vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: mockUser.current }) }));
 
 const NOW = Date.now();
 const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
@@ -45,6 +53,8 @@ function renderPage() {
 
 beforeEach(() => {
   mockApiFetch.mockReset();
+  showToast.mockReset();
+  mockUser.current = { id: 'u-admin', systemRole: 'admin' };
 });
 
 describe('ProjectsPage', () => {
@@ -136,5 +146,166 @@ describe('ProjectsPage', () => {
     expect(await screen.findByRole('button', { name: 'Creating…' })).toBeDisabled();
     release();
     expect(await screen.findByTestId('detail-route')).toBeInTheDocument();
+  });
+});
+
+describe('ProjectsPage: who may add a project', () => {
+  it('offers no New project button to a member', async () => {
+    mockUser.current = { id: 'u-member', systemRole: 'member' };
+    mockApiFetch.mockImplementation(async (path) => (path === '/api/v1/projects' ? { projects: projects() } : {}));
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('project-create-form')).not.toBeInTheDocument();
+  });
+
+  it('offers no New project button while nobody is signed in', async () => {
+    mockUser.current = null;
+    mockApiFetch.mockResolvedValue({ projects: [] });
+    renderPage();
+    expect(await screen.findByTestId('projects-empty')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+  });
+
+  it('offers an admin the New project button, which opens the create form', async () => {
+    mockApiFetch.mockImplementation(async (path) => (path === '/api/v1/projects' ? { projects: projects() } : {}));
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    // The button waits for the source answer: projects are ex's own here.
+    fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
+    expect(screen.getByTestId('project-create-form')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ProjectsPage: projects from CliffHub', () => {
+  const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+  // serve answers the list and the sync status; sync stands in for the POST.
+  function serve(source: () => ProjectSource | null, list: () => ProjectSummary[], sync: () => Promise<unknown>) {
+    mockApiFetch.mockImplementation(async (path, init) => {
+      if (path === '/api/v1/project-source/sync' && init?.method === 'POST') return sync();
+      if (path === '/api/v1/project-source') return { source: source() };
+      if (path === '/api/v1/projects') return { projects: list() };
+      throw new Error(`unexpected ${path}`);
+    });
+  }
+
+  it('says when CliffHub last synced, syncs now, and shows the refreshed status and list', async () => {
+    let source: ProjectSource = { provider: 'cliffhub', newURL: 'https://cliffhub.example.com/systems/new', lastSyncAt: minutesAgo(5) };
+    let list = projects().slice(0, 1);
+    let release!: () => void;
+    serve(
+      () => source,
+      () => list,
+      async () => {
+        await new Promise<void>((r) => (release = r));
+        source = { ...source, lastSyncAt: new Date().toISOString() };
+        list = projects().slice(0, 2);
+        return { result: {} };
+      },
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(bar).toHaveTextContent('Projects are CliffHub systems, added and removed there.');
+    expect(await within(bar).findByText('Synced 5 minutes ago')).toBeInTheDocument();
+    expect(within(bar).getByRole('link', { name: /Open CliffHub/ })).toHaveAttribute(
+      'href',
+      'https://cliffhub.example.com/systems/new',
+    );
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByTestId('project-row-beta')).not.toBeInTheDocument();
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    expect(await within(bar).findByRole('button', { name: 'Syncing…' })).toBeDisabled();
+    expect(mockApiFetch).toHaveBeenCalledWith('/api/v1/project-source/sync', { method: 'POST' });
+    release();
+
+    expect(await within(bar).findByText('Synced just now')).toBeInTheDocument();
+    expect(await screen.findByTestId('project-row-beta')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('shows why the last sync failed instead of when it ran', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', lastSyncAt: minutesAgo(5), lastError: 'CliffHub answered 502' }),
+      () => [],
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await within(bar).findByRole('alert')).toHaveTextContent('Last sync failed: CliffHub answered 502');
+    expect(bar).not.toHaveTextContent('Synced');
+    expect(within(bar).queryByRole('link', { name: /Open CliffHub/ })).not.toBeInTheDocument();
+  });
+
+  it('toasts a sync that fails, with or without a message', async () => {
+    let failure: unknown = new Error('a sync is already running');
+    serve(
+      () => ({ provider: 'cliffhub', lastSyncAt: minutesAgo(5) }),
+      () => [],
+      async () => {
+        throw failure;
+      },
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('a sync is already running'));
+    expect(await within(bar).findByRole('button', { name: 'Sync now' })).toBeEnabled();
+
+    failure = 'odd';
+    fireEvent.click(within(bar).getByRole('button', { name: 'Sync now' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Sync failed'));
+    expect(within(bar).getByText('Synced 5 minutes ago')).toBeInTheDocument();
+  });
+
+  it('shows the bar before the first sync, without a link that is not plain http(s)', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', newURL: 'javascript:alert(1)' }),
+      () => [],
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await screen.findByTestId('projects-empty')).toHaveTextContent(
+      'No projects yet. Add a system with a project type in CliffHub and it shows up here.',
+    );
+    expect(bar).not.toHaveTextContent('Synced');
+    expect(within(bar).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(bar).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Sync now' })).toBeEnabled();
+  });
+
+  it('offers even an admin no way to add a project: they are added in CliffHub', async () => {
+    serve(
+      () => ({ provider: 'cliffhub', newURL: 'https://cliffhub.example.com/systems', lastSyncAt: minutesAgo(5) }),
+      () => projects(),
+      async () => ({ result: {} }),
+    );
+    renderPage();
+    const bar = await screen.findByTestId('project-source');
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(within(bar).getByRole('link', { name: /Open CliffHub/ })).toHaveAttribute('href', 'https://cliffhub.example.com/systems');
+    expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('project-create-form')).not.toBeInTheDocument();
+  });
+
+  it('shows no bar when projects are ex\'s own', async () => {
+    // The list waits for the source answer, so once rows show, the null source has landed too.
+    let sourceServed!: () => void;
+    const served = new Promise<void>((r) => (sourceServed = r));
+    mockApiFetch.mockImplementation(async (path) => {
+      if (path === '/api/v1/project-source') {
+        sourceServed();
+        return { source: null };
+      }
+      await served;
+      return { projects: projects() };
+    });
+    renderPage();
+    expect(await screen.findByTestId('project-row-acme')).toBeInTheDocument();
+    expect(screen.queryByTestId('project-source')).not.toBeInTheDocument();
   });
 });

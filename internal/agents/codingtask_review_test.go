@@ -66,6 +66,7 @@ func TestCodingTaskService_TaskReposStayLocalUnlessRequesterManagesProject(t *te
 // rendered as-is. Only absolute http(s) URLs are accepted.
 func TestCodingTaskService_TicketAndMRURLsMustBeHTTP(t *testing.T) {
 	fx := newTaskFixture(t)
+	fx.makeAdmin("u-alice") // her task registers the project
 	ctx := context.Background()
 	intake := fx.intakeRun(t, testDevID, "ask1")
 	in := CreateTaskInput{

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -125,6 +126,7 @@ func applyUserPatchForTest(u *model.User, p store.UserPatch) error {
 	if p.Directory != nil {
 		u.Phone = p.Directory.Phone
 		u.Manager = p.Directory.Manager
+		u.Department = p.Directory.Department
 	}
 	if !p.UpdatedAt.IsZero() {
 		u.UpdatedAt = p.UpdatedAt
@@ -172,6 +174,8 @@ func (m *mockUserStore) DeactivatedAmong(_ context.Context, userIDs []string) (m
 }
 
 type mockTokenStore struct {
+	// mu guards tokens for the calls RevokeAllSessions makes concurrently.
+	mu     sync.Mutex
 	tokens map[string]*model.RefreshToken
 }
 
@@ -218,12 +222,26 @@ func (m *mockTokenStore) DeleteRefreshTokenFamily(_ context.Context, userID, fam
 }
 
 func (m *mockTokenStore) DeleteAllRefreshTokensForUser(_ context.Context, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for h, rt := range m.tokens {
 		if rt.UserID == userID {
 			delete(m.tokens, h)
 		}
 	}
 	return nil
+}
+
+func (m *mockTokenStore) CountRefreshTokensForUser(_ context.Context, userID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, rt := range m.tokens {
+		if rt.UserID == userID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 type mockInviteStore struct {

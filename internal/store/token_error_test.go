@@ -54,6 +54,14 @@ func TestTokenStore_Delete_DeleteItemError(t *testing.T) {
 	}
 }
 
+func TestTokenStore_CountForUser_QueryError(t *testing.T) {
+	db := setupDynamoDB(t)
+	s := NewTokenStore(withFault(db, func(f *faultClient) { f.failQuery = true }))
+	if _, err := s.CountRefreshTokensForUser(context.Background(), "u-te"); !errors.Is(err, errInjected) {
+		t.Fatalf("CountForUser: want errInjected, got %v", err)
+	}
+}
+
 // DeleteAllForUser's BatchWriteItem error path: seed a token so the index
 // read finds rows to delete, then fault only the batch delete.
 func TestTokenStore_DeleteAllForUser_BatchWriteItemError(t *testing.T) {

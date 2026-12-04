@@ -130,6 +130,8 @@ func NewRouter(d *Deps) http.Handler {
 	mux.Handle("GET /api/v1/users/{id}", middleware.WrapFunc(userH.GetUser, authMW))
 	mux.Handle("PATCH /api/v1/users/{id}/role", middleware.WrapFunc(userH.UpdateUserRole, authMW))
 	mux.Handle("PATCH /api/v1/users/{id}/status", middleware.WrapFunc(userH.SetUserStatus, authMW))
+	mux.Handle("POST /api/v1/admin/sessions/revoke", middleware.WrapFunc(userH.RevokeAllSessions, authMW, writeLimit))
+	mux.Handle("GET /api/v1/admin/sessions/revoke/{id}", middleware.WrapFunc(userH.SessionRevocationRun, authMW))
 	// Admin-initiated password reset for a guest. Lives on AuthHandler (the
 	// AuthService owns credentials) but is addressed under the user it acts on.
 	mux.Handle("POST /api/v1/users/{id}/password-reset", middleware.WrapFunc(authH.AdminResetUserPassword, authMW))
@@ -536,6 +538,8 @@ func NewRouter(d *Deps) http.Handler {
 		if d.Project != nil {
 			// Projects page (plan-projects-design.md).
 			mux.Handle("GET /api/v1/projects", middleware.WrapFunc(d.Project.List, authMW))
+			mux.Handle("GET /api/v1/project-source", middleware.WrapFunc(d.Project.Source, authMW))
+			mux.Handle("POST /api/v1/project-source/sync", middleware.WrapFunc(d.Project.Sync, authMW, writeLimit))
 			mux.Handle("POST /api/v1/projects", middleware.WrapFunc(d.Project.Create, authMW, writeLimit))
 			mux.Handle("GET /api/v1/projects/{key}", middleware.WrapFunc(d.Project.Get, authMW))
 			mux.Handle("PATCH /api/v1/projects/{key}", middleware.WrapFunc(d.Project.Update, authMW, writeLimit))

@@ -383,6 +383,7 @@ func TestCtaskCovCreateAgentAndRequesterGates(t *testing.T) {
 
 func TestCtaskCovCreateStoreErrors(t *testing.T) {
 	fx := newCtaskCovFixture(t)
+	fx.makeAdmin("u-alice") // her task registers the project
 	ctx := context.Background()
 	run := fx.intakeRun(t, testDevID, "cc-se1")
 	in := CreateTaskInput{Project: "Portal", Repos: []RepoInput{{Path: "g/r", Role: model.RepoRoleBackend}}, Title: "T", Goal: "g"}
@@ -439,6 +440,7 @@ func TestCtaskCovCreateMembershipFailures(t *testing.T) {
 	// The channel pre-exists without the requester, and joining her fails.
 	fx := newCtaskCovFixture(t)
 	run := fx.intakeRun(t, testDevID, "cc-mb1")
+	fx.makeAdmin("u-alice") // her task registers the project
 	chID := ProjectChannelID("portal", "u-alice")
 	fx.chans.channels[chID] = &model.Channel{ID: chID, Name: "portal-alice", Slug: "portal-alice", CreatedBy: "u-alice"}
 	fx.chans.members[chID] = map[string]bool{}
@@ -450,6 +452,7 @@ func TestCtaskCovCreateMembershipFailures(t *testing.T) {
 	// Fresh channel (the requester creates it), and joining the agent fails.
 	fx2 := newCtaskCovFixture(t)
 	run2 := fx2.intakeRun(t, testDevID, "cc-mb2")
+	fx2.makeAdmin("u-alice")
 	fx2.chns.joinErr[testDevID] = errors.New("join down")
 	if _, err := fx2.svc.Create(ctx, run2, in); err == nil || !strings.Contains(err.Error(), "add agent") {
 		t.Fatalf("agent join failure must surface, got %v", err)
@@ -478,6 +481,7 @@ func TestCtaskCovCreateMergeUpgradeSurvivesUpdateFailure(t *testing.T) {
 
 func TestCtaskCovCreateBestEffortPinAndLinkBack(t *testing.T) {
 	fx := newCtaskCovFixture(t)
+	fx.makeAdmin("u-alice") // her task registers the project
 	ctx := context.Background()
 	run := fx.intakeRun(t, testDevID, "cc-be1")
 	fx.msgs2.pinErr = errors.New("pin down")
@@ -527,6 +531,7 @@ func TestCtaskCovCreateSupersededCloseFailure(t *testing.T) {
 
 func TestCtaskCovCreateKickoffFailureAndUncountedLinkBack(t *testing.T) {
 	fx := newCtaskCovFixture(t)
+	fx.makeAdmin("u-bob") // his task registers the project
 	ctx := context.Background()
 	// Bob has no live runner and this run is unknown to the run store: the
 	// link-back posts but cannot be counted, and the kickoff cannot start.

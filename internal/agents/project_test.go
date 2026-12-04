@@ -242,12 +242,17 @@ func newProjectFixture(t *testing.T) *projectFixture {
 
 func sp(s string) *string { return &s }
 
+// mustCreate adds a project as the admin, then makes alice its creator (as
+// for a project she added before only admins could), so the creator rule
+// stays exercised: alice may edit and delete it, bob may not.
 func (f *projectFixture) mustCreate(t *testing.T, name string) *model.CodingProject {
 	t.Helper()
-	p, err := f.svc.Create(context.Background(), f.alice, ProjectInput{Name: sp(name)})
+	p, err := f.svc.Create(context.Background(), f.admin, ProjectInput{Name: sp(name)})
 	if err != nil {
 		t.Fatalf("create %s: %v", name, err)
 	}
+	f.store.projects[p.Key].CreatedBy = f.alice.ID
+	p.CreatedBy = f.alice.ID
 	return p
 }
 
@@ -265,7 +270,7 @@ func (f *projectFixture) mustScreen(t *testing.T, key, page, att string) *model.
 
 func TestProject_CreateDerivesKeyAndPublishes(t *testing.T) {
 	f := newProjectFixture(t)
-	p, err := f.svc.Create(context.Background(), f.alice, ProjectInput{
+	p, err := f.svc.Create(context.Background(), f.admin, ProjectInput{
 		Name: sp(" Booking Portal "), AppURL: sp("https://booking.example.com"), Description: sp("Bookings for clients"),
 		DesignNotes: sp("Font: Inter"), Links: &[]model.ProjectLink{{Label: "", URL: "https://figma.example.com/f"}, {URL: " "}},
 		Repos: &[]model.ProjectRepo{{Path: "/grp/front/", Role: "frontend"}, {Path: "grp/front"}, {Path: "grp/api"}, {Path: ""}},
@@ -273,7 +278,7 @@ func TestProject_CreateDerivesKeyAndPublishes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if p.Key != "booking-portal" || p.Name != "Booking Portal" || p.CreatedBy != "u-alice" {
+	if p.Key != "booking-portal" || p.Name != "Booking Portal" || p.CreatedBy != "u-admin" {
 		t.Fatalf("project = %+v", p)
 	}
 	if len(p.Links) != 1 || p.Links[0].Label != "https://figma.example.com/f" {
@@ -300,19 +305,20 @@ func TestProject_CreateRejections(t *testing.T) {
 	}{
 		{"guest", f.guest, ProjectInput{Name: sp("X")}, service.ErrForbidden},
 		{"anonymous", ProjectCaller{}, ProjectInput{Name: sp("X")}, service.ErrForbidden},
-		{"no name", f.alice, ProjectInput{}, service.ErrValidation},
-		{"blank name", f.alice, ProjectInput{Name: sp("  ")}, service.ErrValidation},
-		{"symbols only", f.alice, ProjectInput{Name: sp("!!!")}, service.ErrValidation},
-		{"duplicate", f.bob, ProjectInput{Name: sp("ACME")}, service.ErrAlreadyExists},
-		{"bad app url", f.alice, ProjectInput{Name: sp("Y"), AppURL: sp("javascript:alert(1)")}, service.ErrValidation},
-		{"long description", f.alice, ProjectInput{Name: sp("Y"), Description: sp(long)}, service.ErrValidation},
-		{"long notes", f.alice, ProjectInput{Name: sp("Y"), DesignNotes: sp(long)}, service.ErrValidation},
-		{"too many links", f.alice, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}}}, service.ErrValidation},
-		{"bad link", f.alice, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{URL: "ftp://x"}}}, service.ErrValidation},
-		{"long link label", f.alice, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{Label: strings.Repeat("l", 200), URL: "https://a.example"}}}, service.ErrValidation},
-		{"repo without group", f.alice, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "solo"}}}, service.ErrValidation},
-		{"repo flag-like", f.alice, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "-x/y"}}}, service.ErrValidation},
-		{"repo bad role", f.alice, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "g/r", Role: "chef"}}}, service.ErrValidation},
+		{"member", f.alice, ProjectInput{Name: sp("X")}, service.ErrForbidden},
+		{"no name", f.admin, ProjectInput{}, service.ErrValidation},
+		{"blank name", f.admin, ProjectInput{Name: sp("  ")}, service.ErrValidation},
+		{"symbols only", f.admin, ProjectInput{Name: sp("!!!")}, service.ErrValidation},
+		{"duplicate", f.admin, ProjectInput{Name: sp("ACME")}, service.ErrAlreadyExists},
+		{"bad app url", f.admin, ProjectInput{Name: sp("Y"), AppURL: sp("javascript:alert(1)")}, service.ErrValidation},
+		{"long description", f.admin, ProjectInput{Name: sp("Y"), Description: sp(long)}, service.ErrValidation},
+		{"long notes", f.admin, ProjectInput{Name: sp("Y"), DesignNotes: sp(long)}, service.ErrValidation},
+		{"too many links", f.admin, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}, {URL: "https://a.example"}}}, service.ErrValidation},
+		{"bad link", f.admin, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{URL: "ftp://x"}}}, service.ErrValidation},
+		{"long link label", f.admin, ProjectInput{Name: sp("Y"), Links: &[]model.ProjectLink{{Label: strings.Repeat("l", 200), URL: "https://a.example"}}}, service.ErrValidation},
+		{"repo without group", f.admin, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "solo"}}}, service.ErrValidation},
+		{"repo flag-like", f.admin, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "-x/y"}}}, service.ErrValidation},
+		{"repo bad role", f.admin, ProjectInput{Name: sp("Y"), Repos: &[]model.ProjectRepo{{Path: "g/r", Role: "chef"}}}, service.ErrValidation},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -321,8 +327,14 @@ func TestProject_CreateRejections(t *testing.T) {
 			}
 		})
 	}
+	if _, err := f.svc.Create(ctx, f.bob, ProjectInput{Name: sp("Fresh")}); err == nil || !strings.Contains(err.Error(), "only an admin can add a project") {
+		t.Fatalf("member create: want the admin-only refusal, got %v", err)
+	}
+	if _, ok := f.store.projects["fresh"]; ok {
+		t.Fatal("a refused create must store nothing")
+	}
 	f.store.failPut = true
-	if _, err := f.svc.Create(ctx, f.alice, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, errMemProject) {
+	if _, err := f.svc.Create(ctx, f.admin, ProjectInput{Name: sp("Fresh")}); !errors.Is(err, errMemProject) {
 		t.Fatalf("store failure: want it surfaced, got %v", err)
 	}
 }
@@ -332,17 +344,24 @@ func TestProject_UpdatePermissions(t *testing.T) {
 	ctx := context.Background()
 	f.mustCreate(t, "Acme")
 
-	// Any member maintains references.
-	p, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{DesignNotes: sp("Radius 8"), AppURL: sp("")})
-	if err != nil || p.DesignNotes != "Radius 8" || p.UpdatedBy != "u-bob" {
-		t.Fatalf("member notes edit: %+v %v", p, err)
+	// A project only ex holds is edited by its creator and admins: another
+	// member may not change anything, references included.
+	for name, in := range map[string]ProjectInput{
+		"notes":  {DesignNotes: sp("Radius 8")},
+		"rename": {Name: sp("Hijack")},
+		"repos":  {Repos: &[]model.ProjectRepo{}},
+	} {
+		_, err := f.svc.Update(ctx, f.bob, "acme", in)
+		if !errors.Is(err, service.ErrForbidden) || !strings.Contains(err.Error(), "only the project's creator or an admin can edit it") {
+			t.Fatalf("member %s: want forbidden, got %v", name, err)
+		}
 	}
-	// Only creator/admin rename or change repos.
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{Name: sp("Hijack")}); !errors.Is(err, service.ErrForbidden) {
-		t.Fatalf("member rename: want forbidden, got %v", err)
+	if p := f.store.projects["acme"]; p.DesignNotes != "" || p.Name != "Acme" || p.UpdatedBy != "u-admin" {
+		t.Fatalf("a refused edit must change nothing: %+v", p)
 	}
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{Repos: &[]model.ProjectRepo{}}); !errors.Is(err, service.ErrForbidden) {
-		t.Fatalf("member repos: want forbidden, got %v", err)
+	p, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{DesignNotes: sp("Radius 8"), AppURL: sp(""), Repos: &[]model.ProjectRepo{{Path: "grp/api"}}})
+	if err != nil || p.DesignNotes != "Radius 8" || p.UpdatedBy != "u-alice" || len(p.Repos) != 1 {
+		t.Fatalf("creator edit: %+v %v", p, err)
 	}
 	if p, err := f.svc.Update(ctx, f.admin, "acme", ProjectInput{Name: sp("Acme Two")}); err != nil || p.Name != "Acme Two" || p.Key != "acme" {
 		t.Fatalf("admin rename keeps key: %+v %v", p, err)
@@ -380,7 +399,7 @@ func TestProject_ListAndGet(t *testing.T) {
 	}
 
 	d, err := f.svc.Get(ctx, f.bob, "alpha")
-	if err != nil || d.CanManage || len(d.Screens) != 2 {
+	if err != nil || d.CanManage || d.CanEdit || len(d.Screens) != 2 {
 		t.Fatalf("get as bob: %+v %v", d, err)
 	}
 	if d.Screens[0].Page != "Bookings" || d.Screens[0].ImageURL != "/media/a2" || d.Screens[0].Width != 1440 {
@@ -388,8 +407,11 @@ func TestProject_ListAndGet(t *testing.T) {
 	}
 	delete(f.atts.byID, "a1") // an image gone from storage still lists, without URLs
 	d, _ = f.svc.Get(ctx, f.alice, "alpha")
-	if !d.CanManage || d.Screens[1].ImageURL != "" {
+	if !d.CanManage || !d.CanEdit || d.Screens[1].ImageURL != "" {
 		t.Fatalf("get as alice: %+v", d.Screens[1])
+	}
+	if d, _ = f.svc.Get(ctx, f.admin, "alpha"); !d.CanManage || !d.CanEdit {
+		t.Fatalf("get as admin: manage %v, edit %v", d.CanManage, d.CanEdit)
 	}
 
 	if _, err := f.svc.List(ctx, f.guest); !errors.Is(err, service.ErrForbidden) {
@@ -494,15 +516,15 @@ func TestProject_DeleteProjectRowFailure(t *testing.T) {
 func TestScreen_AddTakesReference(t *testing.T) {
 	f := newProjectFixture(t)
 	f.mustCreate(t, "Acme")
-	f.atts.add("img", f.bob.ID, "image/png", 2048)
-	sc, err := f.svc.AddScreen(context.Background(), f.bob, "acme", ScreenInput{
+	f.atts.add("img", f.admin.ID, "image/png", 2048)
+	sc, err := f.svc.AddScreen(context.Background(), f.admin, "acme", ScreenInput{
 		Page: sp(" Booking detail "), Description: sp("One booking"), Viewport: sp("mobile"),
 		State: sp("default"), SeenBy: sp("admin"), Route: sp("/bookings/:id"), AttachmentID: sp("img"),
 	})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if sc.Page != "Booking detail" || sc.Viewport != "mobile" || sc.State != "" || sc.UploadedBy != "u-bob" {
+	if sc.Page != "Booking detail" || sc.Viewport != "mobile" || sc.State != "" || sc.UploadedBy != "u-admin" {
 		t.Fatalf("screen = %+v", sc)
 	}
 	if !f.atts.refs["img"][model.ScreenAttachmentRef(sc.ID)] {
@@ -528,6 +550,7 @@ func TestScreen_AddRejections(t *testing.T) {
 		want   error
 	}{
 		{"guest", f.guest, "acme", ok, service.ErrForbidden},
+		{"other member", f.bob, "acme", ok, service.ErrForbidden},
 		{"missing project", f.alice, "nope", ok, store.ErrNotFound},
 		{"no page", f.alice, "acme", with(func(i *ScreenInput) { i.Page = nil }), service.ErrValidation},
 		{"blank page", f.alice, "acme", with(func(i *ScreenInput) { i.Page = sp(" ") }), service.ErrValidation},
@@ -607,13 +630,16 @@ func TestScreen_UpdateAndReplaceImage(t *testing.T) {
 	f.mustCreate(t, "Acme")
 	sc := f.mustScreen(t, "acme", "Home", "old")
 
-	got, err := f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{Description: sp("Landing page")})
+	if _, err := f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{Description: sp("Hijack")}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("other member: want forbidden, got %v", err)
+	}
+	got, err := f.svc.UpdateScreen(ctx, f.admin, "acme", sc.ID, ScreenInput{Description: sp("Landing page")})
 	if err != nil || got.Description != "Landing page" || got.UploadedBy != "u-alice" {
 		t.Fatalf("label edit: %+v %v", got, err)
 	}
-	f.atts.add("new", f.bob.ID, "image/png", 10)
-	got, err = f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{AttachmentID: sp("new")})
-	if err != nil || got.AttachmentID != "new" || got.UploadedBy != "u-bob" {
+	f.atts.add("new", f.admin.ID, "image/png", 10)
+	got, err = f.svc.UpdateScreen(ctx, f.admin, "acme", sc.ID, ScreenInput{AttachmentID: sp("new")})
+	if err != nil || got.AttachmentID != "new" || got.UploadedBy != "u-admin" {
 		t.Fatalf("replace: %+v %v", got, err)
 	}
 	ref := model.ScreenAttachmentRef(sc.ID)
@@ -624,17 +650,20 @@ func TestScreen_UpdateAndReplaceImage(t *testing.T) {
 	if _, err := f.svc.UpdateScreen(ctx, f.guest, "acme", sc.ID, ScreenInput{}); !errors.Is(err, service.ErrForbidden) {
 		t.Fatalf("guest: %v", err)
 	}
-	if _, err := f.svc.UpdateScreen(ctx, f.bob, "acme", "ghost", ScreenInput{}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.svc.UpdateScreen(ctx, f.admin, "acme", "ghost", ScreenInput{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{Description: sp("")}); !errors.Is(err, service.ErrValidation) {
+	if _, err := f.svc.UpdateScreen(ctx, f.admin, "nope", sc.ID, ScreenInput{}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing project: %v", err)
+	}
+	if _, err := f.svc.UpdateScreen(ctx, f.admin, "acme", sc.ID, ScreenInput{Description: sp("")}); !errors.Is(err, service.ErrValidation) {
 		t.Fatalf("blank description: %v", err)
 	}
-	if _, err := f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{AttachmentID: sp("old")}); !errors.Is(err, service.ErrForbidden) {
+	if _, err := f.svc.UpdateScreen(ctx, f.admin, "acme", sc.ID, ScreenInput{AttachmentID: sp("old")}); !errors.Is(err, service.ErrForbidden) {
 		t.Fatalf("replacing with someone else's upload: want forbidden, got %v", err)
 	}
 	f.store.failPut = true
-	if _, err := f.svc.UpdateScreen(ctx, f.bob, "acme", sc.ID, ScreenInput{Description: sp("x")}); !errors.Is(err, errMemProject) {
+	if _, err := f.svc.UpdateScreen(ctx, f.admin, "acme", sc.ID, ScreenInput{Description: sp("x")}); !errors.Is(err, errMemProject) {
 		t.Fatalf("put failure: %v", err)
 	}
 }
@@ -647,16 +676,22 @@ func TestScreen_Delete(t *testing.T) {
 	if err := f.svc.DeleteScreen(ctx, f.guest, "acme", sc.ID); !errors.Is(err, service.ErrForbidden) {
 		t.Fatalf("guest: %v", err)
 	}
-	if err := f.svc.DeleteScreen(ctx, f.bob, "acme", "ghost"); !errors.Is(err, store.ErrNotFound) {
+	if err := f.svc.DeleteScreen(ctx, f.bob, "acme", sc.ID); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("other member: want forbidden, got %v", err)
+	}
+	if err := f.svc.DeleteScreen(ctx, f.admin, "nope", sc.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing project: %v", err)
+	}
+	if err := f.svc.DeleteScreen(ctx, f.admin, "acme", "ghost"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
 	f.store.failDel = true
-	if err := f.svc.DeleteScreen(ctx, f.bob, "acme", sc.ID); !errors.Is(err, errMemProject) {
+	if err := f.svc.DeleteScreen(ctx, f.admin, "acme", sc.ID); !errors.Is(err, errMemProject) {
 		t.Fatalf("store failure: %v", err)
 	}
 	f.store.failDel = false
-	if err := f.svc.DeleteScreen(ctx, f.bob, "acme", sc.ID); err != nil {
-		t.Fatalf("member delete: %v", err)
+	if err := f.svc.DeleteScreen(ctx, f.admin, "acme", sc.ID); err != nil {
+		t.Fatalf("admin delete: %v", err)
 	}
 	if len(f.atts.refs["img"]) != 0 || len(f.store.screens["acme"]) != 0 {
 		t.Fatalf("not released: %+v %+v", f.atts.refs, f.store.screens)
@@ -673,30 +708,36 @@ const sampleTheme = `@import "tailwindcss";
 :root { --primary: oklch(0.13 0 0); --radius: 0.25rem; }
 .dark { --primary: oklch(0.95 0 0); }`
 
-// The UI library and the theme stylesheet: any member maintains them; the
-// stylesheet lives in its own row, is shown condensed, and is refused when it
+// The UI library and the theme stylesheet: the project's editors maintain
+// them (another member is refused); the stylesheet lives in its own row, is shown condensed, and is refused when it
 // defines no variables.
 func TestProject_UILibraryAndTheme(t *testing.T) {
 	f := newProjectFixture(t)
 	ctx := context.Background()
 	f.mustCreate(t, "Acme")
 
-	p, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{UILibrary: sp("  shadcn/ui, Tailwind v4 "), ThemeCSS: sp(sampleTheme), ThemeFilename: sp("globals.css")})
+	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{ThemeCSS: sp(sampleTheme)}); !errors.Is(err, service.ErrForbidden) {
+		t.Fatalf("other member's theme: want forbidden, got %v", err)
+	}
+	if _, ok := f.store.themes["acme"]; ok {
+		t.Fatal("a refused theme must not be stored")
+	}
+	p, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{UILibrary: sp("  shadcn/ui, Tailwind v4 "), ThemeCSS: sp(sampleTheme), ThemeFilename: sp("globals.css")})
 	if err != nil || p.UILibrary != "shadcn/ui, Tailwind v4" {
 		t.Fatalf("update: %+v %v", p, err)
 	}
 	d, _ := f.svc.Get(ctx, f.bob, "acme")
-	if d.Theme == nil || d.Theme.Filename != "globals.css" || d.Theme.Variables != 3 || d.Theme.UpdatedBy != "u-bob" ||
+	if d.Theme == nil || d.Theme.Filename != "globals.css" || d.Theme.Variables != 3 || d.Theme.UpdatedBy != "u-alice" ||
 		!strings.Contains(d.Theme.Summary, "Imports: tailwindcss") || d.Theme.Size != len(sampleTheme) {
 		t.Fatalf("theme view: %+v", d.Theme)
 	}
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{ThemeCSS: sp(sampleTheme), ThemeFilename: sp(" ")}); err != nil {
+	if _, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{ThemeCSS: sp(sampleTheme), ThemeFilename: sp(" ")}); err != nil {
 		t.Fatal(err)
 	}
 	if f.store.themes["acme"].Filename != "theme.css" {
 		t.Fatalf("default file name: %q", f.store.themes["acme"].Filename)
 	}
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{ThemeCSS: sp(sampleTheme)}); err != nil || f.store.themes["acme"].Filename != "theme.css" {
+	if _, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{ThemeCSS: sp(sampleTheme)}); err != nil || f.store.themes["acme"].Filename != "theme.css" {
 		t.Fatalf("no file name given: %v", err)
 	}
 
@@ -706,12 +747,12 @@ func TestProject_UILibraryAndTheme(t *testing.T) {
 		"long file name": {ThemeCSS: sp(sampleTheme), ThemeFilename: sp(strings.Repeat("n", 200))},
 		"long library":   {UILibrary: sp(strings.Repeat("x", model.ProjectUILibraryMaxLen+1))},
 	} {
-		if _, err := f.svc.Update(ctx, f.bob, "acme", in); !errors.Is(err, service.ErrValidation) {
+		if _, err := f.svc.Update(ctx, f.alice, "acme", in); !errors.Is(err, service.ErrValidation) {
 			t.Errorf("%s: want validation error, got %v", name, err)
 		}
 	}
 
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{ThemeCSS: sp("  ")}); err != nil {
+	if _, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{ThemeCSS: sp("  ")}); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 	if d, _ := f.svc.Get(ctx, f.bob, "acme"); d.Theme != nil {
@@ -722,7 +763,7 @@ func TestProject_UILibraryAndTheme(t *testing.T) {
 	if _, err := f.svc.Get(ctx, f.bob, "acme"); !errors.Is(err, errMemProject) {
 		t.Fatalf("theme read failure: %v", err)
 	}
-	if _, err := f.svc.Update(ctx, f.bob, "acme", ProjectInput{ThemeCSS: sp(sampleTheme)}); !errors.Is(err, errMemProject) {
+	if _, err := f.svc.Update(ctx, f.alice, "acme", ProjectInput{ThemeCSS: sp(sampleTheme)}); !errors.Is(err, errMemProject) {
 		t.Fatalf("theme write failure: %v", err)
 	}
 	if err := f.svc.Delete(ctx, f.alice, "acme"); !errors.Is(err, errMemProject) {

@@ -70,6 +70,13 @@ describe('queryKeys factory', () => {
     expect(queryKeys.runTimeline()).toEqual(['run-timeline']);
     expect(queryKeys.runTimeline({ runID: 'r-1', parentID: null, rootID: null })).toEqual(['run-timeline', 'r-1', null, null]);
   });
+
+  it('keeps the project sync status under projects() so one invalidation refreshes it', () => {
+    const source = queryKeys.projectSource();
+    expect(source).toEqual(['projects', '#source']);
+    expect(source.slice(0, 1)).toEqual(queryKeys.projects());
+    expect(source).not.toEqual(queryKeys.project('source'));
+  });
 });
 
 describe('parentPath', () => {

@@ -12,12 +12,13 @@ func seedAgentProjects(t *testing.T) *projectFixture {
 	t.Helper()
 	f := newProjectFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Create(ctx, f.alice, ProjectInput{
+	if _, err := f.svc.Create(ctx, f.admin, ProjectInput{
 		Name: sp("Acme Portal"), AppURL: sp("https://acme.example.com"), Description: sp("Clients book things."),
 		DesignNotes: sp("Font: Inter\nRadius: 8px"), Links: &[]model.ProjectLink{{Label: "Figma", URL: "https://figma.example.com/acme"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	f.store.projects["acme-portal"].CreatedBy = f.alice.ID // alice maintains it below
 	f.mustScreen(t, "acme-portal", "Booking detail", "img-b")
 	f.atts.add("img-m", f.alice.ID, "image/png", 10)
 	if _, err := f.svc.AddScreen(ctx, f.alice, "acme-portal", ScreenInput{

@@ -27,7 +27,7 @@ import { useMessageRowData, useProvidedMessageRowData, type MessageRowData } fro
 import { EmojiPicker } from '@/components/EmojiPicker';
 import { UserHoverCard } from '@/components/UserHoverCard';
 import { previewsAsLinkCard } from '@/lib/in-app-link';
-import { UserGroupMentionCard } from '@/components/UserGroupMentionCard';
+import { mentionRenderOpts } from '@/components/chat/mention-render-opts';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useEditMessage, useToggleReaction } from '@/hooks/useMessages';
 import { renderMarkdown, type RenderOpts } from '@/lib/markdown';
@@ -942,9 +942,10 @@ function MessageItemImpl({
       // extra room goes above it only, so every line of one author is the
       // same distance apart, and every new author the same distance from
       // the lines before, however many there were.
-      className={`group relative flex items-start gap-3 rounded-md px-3 mobile:gap-2 mobile:px-2 ${firstInGroup ? 'pt-3 pb-0.5' : 'py-0.5'} hover:bg-chat-hover ${
-        // A pinned message is outlined like a card, in the pin's colour.
-        message.pinned ? 'pinned-outline' : ''
+      className={`group relative flex items-start gap-3 px-3 mobile:gap-2 mobile:px-2 ${firstInGroup ? 'pt-3 pb-0.5' : 'py-0.5'} hover:bg-chat-hover ${
+        // A pinned message is outlined like a card (same corners, same fading
+        // 2px line), in the warning hue.
+        message.pinned ? 'pinned-outline rounded-lg' : 'rounded-md'
       } ${highlighted ? 'ring-1 ring-inset ring-amber-400/50 rounded-md' : ''} touch:select-none touch:touch-pan-y touch:[-webkit-touch-callout:none] touch:[-webkit-user-select:none]`}
       data-pending={pendingState}
     >
@@ -1104,7 +1105,7 @@ function MessageItemImpl({
           )}
           {message.pinned && (
             <span
-              // The warning hue, as the row's corner mark (.pinned-outline).
+              // The warning hue, as the row's outline (.pinned-outline).
               className="inline-flex items-center gap-0.5 text-xs text-rt-yellow"
               aria-label="Pinned"
             >
@@ -1265,7 +1266,7 @@ function MessageItemImpl({
                       messageID={message.id}
                     />
                   )}
-                  <MessageRichAttachments attachments={current.messageAttachments} onContentHeightChange={onContentHeightChange} />
+                  <MessageRichAttachments attachments={current.messageAttachments} currentUserId={currentUserId} onContentHeightChange={onContentHeightChange} />
                 </>
               );
               if (!hasBlocks(message)) return content(message);
@@ -1621,33 +1622,11 @@ const MessageBody = memo(function MessageBody({
         pickTokens,
         emojiMap,
         largeEmoji: isEmojiOnlyMessage(message.body, emojiMap),
-        currentUserId,
         onMediaLoad: onContentHeightChange,
         onTagClick: openTag,
         trailing,
         renderLink,
-        renderUserMention: (userId, displayName, _isSelf, pill) => (
-          <UserHoverCard
-            key={`mention-${userId}-${message.id}`}
-            userId={userId}
-            displayName={displayName}
-            currentUserId={currentUserId}
-            showInlineStatus={false}
-            triggerClassName="inline cursor-pointer align-baseline"
-          >
-            {pill}
-          </UserHoverCard>
-        ),
-        renderUserGroupMention: (groupId, handle, pill) => (
-          <UserGroupMentionCard
-            key={`usergroup-${groupId}-${message.id}`}
-            groupId={groupId}
-            handle={handle}
-            currentUserId={currentUserId}
-          >
-            {pill}
-          </UserGroupMentionCard>
-        ),
+        ...mentionRenderOpts(currentUserId, message.id),
       })}
     </>
   );

@@ -17,12 +17,15 @@ let failPatch: unknown = null;
 let screens: { attachmentID: string; imageURL?: string }[] = [];
 let patches: unknown[] = [];
 let pngWidth: number | undefined = 1440;
+// The reader's rights on the project, and its CliffHub link.
+let access: { canEdit: boolean; editURL?: string } = { canEdit: true };
 
 beforeEach(() => {
   notes = 'Font: Figtree';
   failPatch = null;
   patches = [];
   pngWidth = 1440;
+  access = { canEdit: true };
   screens = [{ attachmentID: 'REF', imageURL: '/m/ref' }];
   showToast.mockReset();
   mockApiFetch.mockReset();
@@ -35,7 +38,7 @@ beforeEach(() => {
       return { project: {} };
     }
     if (path === '/api/v1/projects/cliffhub') {
-      return { canManage: false, project: { key: 'cliffhub', name: 'CliffHub', repos: [], designNotes: notes }, screens };
+      return { canManage: false, ...access, project: { key: 'cliffhub', name: 'CliffHub', repos: [], designNotes: notes }, screens };
     }
     if (path.startsWith('/api/v1/attachments?')) {
       return [
@@ -124,6 +127,27 @@ describe('DesignMarkers', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Could not save the note'));
     fireEvent.click(within(second).getByRole('button', { name: 'Dismiss suggestion' }));
     expect(screen.getAllByTestId('design-note-suggestion')).toHaveLength(1);
+  });
+
+  it('offers no way to add a note to someone who cannot edit the project', async () => {
+    access = { canEdit: false };
+    renderMarkers('<!-- ex:design-note cliffhub | Rule -->');
+    const card = await screen.findByTestId('design-note-suggestion');
+    await within(card).findByText('Suggested design note for CliffHub');
+    expect(within(card).queryByRole('button', { name: 'Add to design notes' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('link', { name: 'Add in CliffHub' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Dismiss suggestion' })).toBeInTheDocument();
+  });
+
+  it('sends a CliffHub project\'s note to CliffHub, where its notes are edited', async () => {
+    access = { canEdit: true, editURL: 'https://hub.example.com/systems?system=s1&tab=project' };
+    renderMarkers('<!-- ex:design-note cliffhub | Rule -->');
+    const card = await screen.findByTestId('design-note-suggestion');
+    const link = await within(card).findByRole('link', { name: 'Add in CliffHub' });
+    expect(link).toHaveAttribute('href', 'https://hub.example.com/systems?system=s1&tab=project');
+    expect(within(card).getByRole('button', { name: 'Copy note' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Add to design notes' })).not.toBeInTheDocument();
+    expect(patches).toEqual([]);
   });
 
   it('keeps the suggestion inert until the project loads', () => {

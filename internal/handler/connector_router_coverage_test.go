@@ -926,6 +926,8 @@ func TestHconnCovRouterAgentRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/coding-projects"},
 		// Projects page (products + design references).
 		{http.MethodGet, "/api/v1/projects"},
+		{http.MethodGet, "/api/v1/project-source"},
+		{http.MethodPost, "/api/v1/project-source/sync"},
 		{http.MethodPost, "/api/v1/projects"},
 		{http.MethodGet, "/api/v1/projects/p1"},
 		{http.MethodPatch, "/api/v1/projects/p1"},
