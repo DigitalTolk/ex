@@ -882,6 +882,16 @@
     }
   },
   {
+    "case": "row: task: no such project, do not retry",
+    "status": 404,
+    "body": {
+      "error": {
+        "code": "project_not_found",
+        "message": "task: no such project, do not retry"
+      }
+    }
+  },
+  {
     "case": "row: task: illegal state transition",
     "status": 409,
     "body": {
@@ -918,6 +928,16 @@
       "error": {
         "code": "forbidden",
         "message": "only the requester can do that"
+      }
+    }
+  },
+  {
+    "case": "row: no dev agent access, do not retry",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "no_dev_access",
+        "message": "no dev agent access, do not retry"
       }
     }
   },

@@ -115,7 +115,8 @@ export function ThemeCard({ detail }: { detail: ProjectDetail }) {
             reach the agent — exact colors and radius at a fraction of the file&apos;s size.
           </p>
         </div>
-        <div className="flex shrink-0 gap-1">
+        {detail.canEdit && (
+          <div className="flex shrink-0 gap-1">
           <Button size="sm" variant="outline" disabled={update.isPending} onClick={() => fileInput.current?.click()}>
             <Upload aria-hidden="true" />
             {theme ? 'Replace' : 'Upload CSS'}
@@ -130,7 +131,8 @@ export function ThemeCard({ detail }: { detail: ProjectDetail }) {
               <Trash2 aria-hidden="true" />
             </Button>
           )}
-        </div>
+          </div>
+        )}
         <input
           ref={fileInput}
           type="file"
@@ -145,7 +147,7 @@ export function ThemeCard({ detail }: { detail: ProjectDetail }) {
         />
       </div>
 
-      {pasting && !theme && (
+      {detail.canEdit && pasting && !theme && (
         <div className="space-y-2">
           <Label htmlFor="theme-paste" className="sr-only">
             Paste stylesheet

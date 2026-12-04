@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, FolderKanban, Images, Plus } from 'lucide-react';
+import { Check, ExternalLink, FolderKanban, Images, Plus, RefreshCw } from 'lucide-react';
 import { PageContainer } from '@/components/layout/PageContainer';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/context/AuthContext';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { useCreateProject, useProjects, type ProjectSummary } from '@/hooks/useProjects';
+import {
+  useCreateProject,
+  useProjectSource,
+  useProjects,
+  useSyncProjects,
+  type ProjectSource,
+  type ProjectSummary,
+} from '@/hooks/useProjects';
+import { externalHref } from '@/lib/url-safety';
+import { showToast } from '@/lib/toast';
 import { formatRelative } from '@/lib/format';
 import { isStale } from '@/lib/project-screens';
 
@@ -18,7 +28,13 @@ import { isStale } from '@/lib/project-screens';
 export default function ProjectsPage() {
   useDocumentTitle('Projects');
   const { data: projects, isLoading } = useProjects();
+  const { data: source } = useProjectSource();
   const [creating, setCreating] = useState(false);
+  // Only an admin adds a project (the server refuses anyone else too), and
+  // only while projects are ex's own: with CliffHub on they are its systems,
+  // added and removed there. Null means the source answered "ex's own".
+  const isAdmin = useAuth().user?.systemRole === 'admin';
+  const canAdd = isAdmin && source === null;
   const all = projects ?? [];
 
   return (
@@ -26,6 +42,7 @@ export default function ProjectsPage() {
       title="Projects"
       description="Your products and what they look like. The design agent copies these screenshots and notes so mockups match the real app — pick a project in chat with /."
       actions={
+        canAdd &&
         !creating && (
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus aria-hidden="true" />
@@ -34,6 +51,7 @@ export default function ProjectsPage() {
         )
       }
     >
+      {source && <SourceBar source={source} />}
       {creating && (
         <div className="mb-5">
           <CreateProjectForm onDone={() => setCreating(false)} />
@@ -51,7 +69,11 @@ export default function ProjectsPage() {
       {!isLoading && all.length === 0 && !creating && (
         <div className="py-12 text-center text-muted-foreground" data-testid="projects-empty">
           <FolderKanban className="mx-auto mb-3 h-8 w-8" aria-hidden="true" />
-          <p>No projects yet. Add one, upload a few screenshots of its main pages, and the design agent can mock up changes that look like it.</p>
+          <p>
+            {source
+              ? 'No projects yet. Add a system with a project type in CliffHub and it shows up here.'
+              : 'No projects yet. Add one, upload a few screenshots of its main pages, and the design agent can mock up changes that look like it.'}
+          </p>
         </div>
       )}
 
@@ -63,6 +85,51 @@ export default function ProjectsPage() {
         </div>
       )}
     </PageContainer>
+  );
+}
+
+// SourceBar says projects are CliffHub's systems, when they last synced, and
+// offers an immediate sync (the poll runs every minute anyway).
+function SourceBar({ source }: { source: ProjectSource }) {
+  const sync = useSyncProjects();
+  const newHref = externalHref(source.newURL);
+  return (
+    <div
+      className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border/60 bg-card px-4 py-3 text-sm"
+      data-testid="project-source"
+    >
+      <p className="min-w-0 flex-1 text-muted-foreground">
+        Projects are CliffHub systems, added and removed there. Screens and themes added to them here are saved to CliffHub too.
+        {source.lastError ? (
+          <span className="block text-destructive" role="alert">
+            Last sync failed: {source.lastError}
+          </span>
+        ) : (
+          source.lastSyncAt && <span className="block">Synced {formatRelative(source.lastSyncAt)}</span>
+        )}
+      </p>
+      <div className="flex items-center gap-1">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={sync.isPending}
+          onClick={() =>
+            sync.mutate(undefined, {
+              onError: (e) => showToast(e instanceof Error ? e.message : 'Sync failed'),
+            })
+          }
+        >
+          <RefreshCw aria-hidden="true" className={sync.isPending ? 'animate-spin' : undefined} />
+          {sync.isPending ? 'Syncing…' : 'Sync now'}
+        </Button>
+        {newHref && (
+          <a href={newHref} target="_blank" rel="noreferrer noopener" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+            <ExternalLink aria-hidden="true" />
+            Open CliffHub
+          </a>
+        )}
+      </div>
+    </div>
   );
 }
 

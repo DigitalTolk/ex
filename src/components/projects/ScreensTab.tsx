@@ -53,7 +53,9 @@ interface Draft {
 
 let draftSeq = 0;
 
-export function ScreensTab({ projectKey, screens }: { projectKey: string; screens: ScreenView[] }) {
+// readOnly: the reader may look but not change (no upload, paste, edit or
+// delete); see ProjectDetail.canEdit.
+export function ScreensTab({ projectKey, screens, readOnly = false }: { projectKey: string; screens: ScreenView[]; readOnly?: boolean }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const addScreen = useAddScreen(projectKey);
@@ -83,6 +85,7 @@ export function ScreensTab({ projectKey, screens }: { projectKey: string; screen
 
   // Paste a screenshot straight from the clipboard while this tab is open.
   useEffect(() => {
+    if (readOnly) return;
     const onPaste = (e: ClipboardEvent) => {
       const files = Array.from(e.clipboardData?.files ?? []);
       if (files.length) {
@@ -92,7 +95,7 @@ export function ScreensTab({ projectKey, screens }: { projectKey: string; screen
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [addFiles]);
+  }, [addFiles, readOnly]);
 
   // Object URLs die with the tab.
   const draftsRef = useRef(drafts);
@@ -131,6 +134,7 @@ export function ScreensTab({ projectKey, screens }: { projectKey: string; screen
 
   return (
     <div className="space-y-6">
+      {!readOnly && (
       <div
         className="rounded-xl border border-dashed border-border-strong p-4 text-center"
         data-testid="screens-dropzone"
@@ -161,6 +165,7 @@ export function ScreensTab({ projectKey, screens }: { projectKey: string; screen
           }}
         />
       </div>
+      )}
 
       {drafts.length > 0 && (
         <section className="space-y-3" aria-label="New screens">
@@ -190,7 +195,7 @@ export function ScreensTab({ projectKey, screens }: { projectKey: string; screen
           No screens yet. Without them the design agent can&apos;t match this product&apos;s look.
         </p>
       ) : (
-        <Gallery projectKey={projectKey} screens={screens} />
+        <Gallery projectKey={projectKey} screens={screens} readOnly={readOnly} />
       )}
     </div>
   );
@@ -320,7 +325,7 @@ function DraftCard({
   );
 }
 
-function Gallery({ projectKey, screens }: { projectKey: string; screens: ScreenView[] }) {
+function Gallery({ projectKey, screens, readOnly }: { projectKey: string; screens: ScreenView[]; readOnly: boolean }) {
   const { map: users } = useUsersBatch(screens.map((s) => s.uploadedBy));
   const [viewing, setViewing] = useState<ScreenView | null>(null);
   const now = new Date();
@@ -338,6 +343,7 @@ function Gallery({ projectKey, screens }: { projectKey: string; screens: ScreenV
                   screen={sc}
                   uploader={users.get(sc.uploadedBy)?.displayName}
                   stale={isStale(sc.updatedAt, now)}
+                  readOnly={readOnly}
                   onView={() => setViewing(sc)}
                 />
               ))}
@@ -372,12 +378,14 @@ function ScreenCard({
   screen,
   uploader,
   stale,
+  readOnly,
   onView,
 }: {
   projectKey: string;
   screen: ScreenView;
   uploader?: string;
   stale: boolean;
+  readOnly: boolean;
   onView: () => void;
 }) {
   const update = useUpdateScreen(projectKey);
@@ -465,6 +473,8 @@ function ScreenCard({
               {stale ? 'May be outdated · ' : ''}
               {uploader ?? 'Someone'} · {formatRelative(screen.updatedAt)}
             </span>
+            {!readOnly && (
+              <>
             <TooltipIconButton label="Edit labels" onClick={() => setEditing(true)}>
               <Pencil className="h-4 w-4" />
             </TooltipIconButton>
@@ -486,6 +496,8 @@ function ScreenCard({
                 if (f) void replace(f);
               }}
             />
+              </>
+            )}
           </div>
         </div>
       )}

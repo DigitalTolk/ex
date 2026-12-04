@@ -30,6 +30,7 @@ beforeEach(() => {
 function detail(over: Partial<ProjectDetail> = {}, uiLibrary?: string): ProjectDetail {
   return {
     canManage: true,
+    canEdit: true,
     screens: [],
     project: { key: 'acme', name: 'Acme', repos: [], createdBy: 'u', createdAt: '', updatedAt: '', uiLibrary },
     ...over,
@@ -123,5 +124,31 @@ describe('ThemeCard', () => {
     fail = 'odd';
     fireEvent.change(screen.getByTestId('theme-file-input'), { target: { files: [new File(['body{}'], 'x.css')] } });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Could not save the theme'));
+  });
+
+  it('offers a reader without edit rights no way to set a stylesheet', () => {
+    renderCard(<ThemeCard detail={detail({ canEdit: false })} />);
+    const card = screen.getByTestId('theme-card');
+    expect(within(card).getByRole('heading', { name: 'Theme CSS' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(card).queryByLabelText('Paste stylesheet')).not.toBeInTheDocument();
+  });
+
+  it('shows a reader without edit rights the saved theme, without Replace or Remove', () => {
+    renderCard(
+      <ThemeCard
+        detail={detail({
+          canEdit: false,
+          theme: { filename: 'globals.css', size: 36900, variables: 72, summary: ':root\n  --a: 1', updatedBy: 'u', updatedAt: new Date().toISOString() },
+        })}
+      />,
+    );
+    const card = screen.getByTestId('theme-card');
+    expect(card).toHaveTextContent('globals.css');
+    expect(card).toHaveTextContent('72 variables');
+    expect(within(card).getByText(/--a: 1/)).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /Replace/ })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Remove theme CSS' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Paste instead' })).not.toBeInTheDocument();
   });
 });

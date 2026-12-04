@@ -36,8 +36,12 @@ var (
 	ErrTaskAgent      = errors.New("task: the coding agent is not available")
 	ErrNotTaskRun     = errors.New("task: this run is not bound to a coding task")
 	// ErrProjectUnknown: a new project needs its repos — the agent must ask
-	// the requester which GitLab repositories make up the product.
+	// the requester which GitLab repositories make up the product. Only
+	// while projects are ex's own.
 	ErrProjectUnknown = errors.New("task: unknown project — its repositories are needed")
+	// ErrProjectNotInCliffHub: with CliffHub on, a project ex doesn't have
+	// is added there, never by a task: the agent relays this, no retry.
+	ErrProjectNotInCliffHub = errors.New("task: no such project, do not retry")
 	// ErrStaleTask: the task's state changed concurrently (the store's
 	// conditional write lost), re-exported so callers needn't import store.
 	ErrStaleTask = store.ErrStaleTask
@@ -89,7 +93,33 @@ type CodingTaskService struct {
 	agents   *AgentService
 	orch     *Orchestrator
 	baseURL  string
+	upstream projectUpstream
 	now      func() time.Time
+}
+
+// SetProjectUpstream makes projects a task learns land in CliffHub
+// (optional; nil keeps them in ex alone).
+func (s *CodingTaskService) SetProjectUpstream(u projectUpstream) { s.upstream = u }
+
+// mayEditProject is the Projects page's edit rule for a task's requester:
+// a CliffHub project's dev access list, else its creator or an admin.
+func (s *CodingTaskService) mayEditProject(requester *model.User, p *model.CodingProject) bool {
+	if s.upstream != nil && s.upstream.Enabled() && p.SystemID != "" {
+		return s.upstream.CheckDevAccess(p, requester) == nil
+	}
+	return projectCallerOf(requester).canManage(p)
+}
+
+// saveUpstream writes a project change through to CliffHub when projects
+// come from there. Best-effort: the cache is updated either way, and the
+// next sync brings it back in line if CliffHub refused.
+func (s *CodingTaskService) saveUpstream(ctx context.Context, actorID string, p *model.CodingProject) {
+	if s.upstream == nil || !s.upstream.Enabled() {
+		return
+	}
+	if err := s.upstream.Save(ctx, actorID, p); err != nil {
+		slog.WarnContext(ctx, "project change not written to CliffHub", "project", p.Key, "error", err)
+	}
 }
 
 // NewCodingTaskService wires the task layer.
@@ -205,6 +235,10 @@ type CreateTaskInput struct {
 	Kind       string
 	BaseBranch string // default base for repos that don't name one
 	Ticket     *model.TaskTicket
+	// Check validates everything a create would (project, repos, dev access,
+	// an active task) and reports the repos it would use, creating nothing.
+	// The runner checks it can reach those repos before the real create.
+	Check bool
 }
 
 // CreateTaskResult is what the creating agent learns back.
@@ -218,6 +252,9 @@ type CreateTaskResult struct {
 	// KickoffErr is set when the task exists but its first run could not
 	// start (the requester's runner vanished between intake and kickoff).
 	KickoffErr error
+	// Checked: a Check call passed; Repos are what the task would touch.
+	Checked bool
+	Repos   []model.TaskRepo
 }
 
 // Create opens a coding task for the run's invoker (the requester): resolves
@@ -320,18 +357,27 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 	switch {
 	case err == nil:
 		// The project's repo list is what every later task defaults to (and
-		// clones on its requester's machine), so only someone who may manage
-		// the project — its creator or an admin, the Projects page rule — can
-		// grow it. Anyone else's extra repos stay on their own task.
+		// clones on its requester's machine), so only someone who may edit
+		// the project (the Projects page rule) can grow it. Anyone else's
+		// extra repos stay on their own task.
 		if len(repos) == 0 {
 			repos = projectTaskRepos(proj, in.BaseBranch)
-		} else if projectCallerOf(requester).canManage(proj) && s.mergeProjectRepos(proj, repos) {
+		} else if !in.Check && s.mayEditProject(requester, proj) && s.mergeProjectRepos(proj, repos) {
 			proj.UpdatedAt = s.now()
+			s.saveUpstream(ctx, requester.ID, proj)
 			if err := s.tasks.UpdateProject(ctx, proj); err != nil {
 				slog.WarnContext(ctx, "project repo merge failed", "project", key, "error", err)
 			}
 		}
 	case errors.Is(err, store.ErrNotFound):
+		// With CliffHub on, projects are its systems and are added there.
+		if s.upstream != nil && s.upstream.Enabled() {
+			return nil, fmt.Errorf("%w: no project %q exists. Projects come from CliffHub here: tell the requester to add it there as a system with a project type (and its repos), then ask again", ErrProjectNotInCliffHub, name)
+		}
+		// Only an admin adds a project (the Projects page rule), here too.
+		if requester.SystemRole != model.SystemRoleAdmin {
+			return nil, fmt.Errorf("%w: no project %q exists yet and only an admin can add one. Tell the requester to ask an admin to add it on the Projects page", ErrNoDevAccess, name)
+		}
 		if len(repos) == 0 {
 			return nil, fmt.Errorf("%w: %q — ask the requester which GitLab repos (frontend, backend, …) make up it and pass them as repos", ErrProjectUnknown, name)
 		}
@@ -352,6 +398,13 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 	if len(repos) == 0 {
 		return nil, fmt.Errorf("%w: %q has no repos on record", ErrProjectUnknown, name)
 	}
+	// Only the people a CliffHub project lists may have the dev agent work
+	// on it: the agent relays this refusal to the requester.
+	if s.upstream != nil {
+		if err := s.upstream.CheckDevAccess(proj, requester); err != nil {
+			return nil, err
+		}
+	}
 
 	channelID := s.requesterChannelID(ctx, requester, key)
 	// One active task per project per requester (v0) — the channel is the
@@ -370,6 +423,9 @@ func (s *CodingTaskService) Create(ctx context.Context, run *model.Run, in Creat
 			return nil, fmt.Errorf("%w: %q is %s — follow it at %s", ErrTaskActive, t.Title, t.State, s.TaskURL(t))
 		}
 		superseded = append(superseded, t)
+	}
+	if in.Check {
+		return &CreateTaskResult{Checked: true, Project: proj, ProjectCreated: projectCreated, Repos: repos}, nil
 	}
 
 	ch, created, err := s.ensureChannel(ctx, requester, channelID, proj)
@@ -765,7 +821,17 @@ func (s *CodingTaskService) ListByChannel(ctx context.Context, callerID, channel
 
 // ListProjects lists the known projects (products + repos).
 func (s *CodingTaskService) ListProjects(ctx context.Context) ([]*model.CodingProject, error) {
-	return s.tasks.ListProjects(ctx)
+	all, err := s.tasks.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*model.CodingProject, 0, len(all))
+	for _, p := range all {
+		if !p.Archived {
+			out = append(out, p)
+		}
+	}
+	return out, nil
 }
 
 // RepoUpdate is one repo's slice of a lifecycle report.
@@ -877,6 +943,7 @@ func (s *CodingTaskService) learnDefaultBranch(ctx context.Context, invokerID, p
 		if p.Repos[i].Path == repoPath && p.Repos[i].DefaultBranch != base {
 			p.Repos[i].DefaultBranch = base
 			p.UpdatedAt = s.now()
+			s.saveUpstream(ctx, invokerID, p)
 			if err := s.tasks.UpdateProject(ctx, p); err != nil {
 				slog.DebugContext(ctx, "project default-branch learn failed", "project", projectKey, "error", err)
 			}

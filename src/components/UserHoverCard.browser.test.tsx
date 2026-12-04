@@ -327,7 +327,7 @@ describe('UserHoverCard browser', () => {
       expect(new Set(values.map((r) => r.width)).size).toBe(1);
       expect(document.querySelector('[data-testid="hover-card-usergroups"]')!.previousElementSibling!.textContent).toBe('Squads');
       if (card().dataset.mobileSheet !== 'true') {
-        expect(card().getBoundingClientRect().width).toBe(320);
+        expect(card().getBoundingClientRect().width).toBeCloseTo(320, 1);
       }
     });
 

@@ -909,6 +909,12 @@ func newHtaskCovFixture(t *testing.T) *htaskCovFixture {
 	}
 }
 
+// makeAdmin gives a user the admin role: only an admin's task may register a
+// project that doesn't exist yet.
+func (fx *htaskCovFixture) makeAdmin(id string) {
+	fx.users.users[id].SystemRole = model.SystemRoleAdmin
+}
+
 func (fx *htaskCovFixture) seedRun(t *testing.T, id, invokerID, taskID string) *model.Run {
 	t.Helper()
 	now := time.Now()
@@ -982,6 +988,7 @@ func TestHtaskCovCreate(t *testing.T) {
 	t.Run("happy path with kickoff", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-1", "u-alice", "")
+		fx.makeAdmin("u-alice") // her task registers the project
 		body := `{
 			"project": "Booking Portal",
 			"repos": [
@@ -1021,9 +1028,26 @@ func TestHtaskCovCreate(t *testing.T) {
 		}
 	})
 
+	t.Run("a member's task for a new project is refused", func(t *testing.T) {
+		fx := newHtaskCovFixture(t)
+		fx.seedRun(t, "run-1", "u-alice", "")
+		body := `{"project": "Booking Portal", "repos": [{"path": "dt/booking-portal-api", "role": "backend"}], "title": "T", "goal": "g"}`
+		rec := httptest.NewRecorder()
+		fx.h.Create(rec, htaskCovReq(http.MethodPost, "/api/v1/agent/run/coding-task", body, "u-alice", "run-1"))
+		resp := rec.Body.String() // htaskCovErrCode drains it
+		if rec.Code != http.StatusForbidden || htaskCovErrCode(t, rec) != "no_dev_access" ||
+			!strings.Contains(resp, "only an admin can add one") {
+			t.Fatalf("member's new project = %d %s", rec.Code, resp)
+		}
+		if len(fx.tasks.tasks) != 0 || len(fx.tasks.projects) != 0 || len(fx.chans.channels) != 0 {
+			t.Fatal("a refused task must create nothing")
+		}
+	})
+
 	t.Run("kickoff fails when requester offline", func(t *testing.T) {
 		fx := newHtaskCovFixture(t)
 		fx.seedRun(t, "run-b", "u-bob", "")
+		fx.makeAdmin("u-bob") // his task registers the project
 		body := `{
 			"project": "Other Tool",
 			"repos": [{"path": "dt/other-tool", "role": "backend"}],
