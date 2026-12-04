@@ -30,12 +30,16 @@ import (
 // as a human upload runs on the stored object (ensureVerified: size, hash,
 // content sniff, thumbnails), so an agent cannot get a file into chat that a
 // person could not.
+//
+// Bot uploads (the Mattermost API's POST /api/v4/files) go the same way: the
+// bytes come through the server, under the same allow-list, limits and
+// checks. The row is the bot's, so only the bot can put it on a message.
 
-// agentUploadTypes is the output allow-list: the extension decides the
-// content type, never the caller. No scripts, archives, SVG or media — the
-// formats agents actually produce and viewers can open safely (HTML stays
-// download-only in the media handler).
-var agentUploadTypes = map[string]string{
+// machineUploadTypes is the output allow-list for agents and bots: the
+// extension decides the content type, never the caller. No scripts, archives,
+// SVG or media — the formats agents and integrations actually produce and
+// viewers can open safely (HTML stays download-only in the media handler).
+var machineUploadTypes = map[string]string{
 	".png":  "image/png",
 	".jpg":  "image/jpeg",
 	".jpeg": "image/jpeg",
@@ -52,11 +56,16 @@ var agentUploadTypes = map[string]string{
 	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
-// ErrUnsupportedUploadType rejects an agent upload outside agentUploadTypes.
-var ErrUnsupportedUploadType = errors.New("attachment: file type not allowed for agent uploads")
+// ErrUnsupportedUploadType rejects an agent or bot upload outside
+// machineUploadTypes or the workspace's allowed extensions.
+var ErrUnsupportedUploadType = errors.New("attachment: file type not allowed for agent and bot uploads")
 
-// ErrUploadTooLarge rejects an agent upload over model.UploadMaxBytes.
-var ErrUploadTooLarge = errors.New("attachment: file exceeds the agent upload limit")
+// ErrUploadTooLarge rejects an agent or bot upload over model.UploadMaxBytes
+// or the workspace's size limit.
+var ErrUploadTooLarge = errors.New("attachment: file exceeds the upload limit")
+
+// ErrStorageNotConfigured: there is no object storage to upload to.
+var ErrStorageNotConfigured = errors.New("attachment: storage not configured")
 
 const maxUploadFilenameLen = 120
 
@@ -74,24 +83,12 @@ func (s *AttachmentService) UploadForAgent(ctx context.Context, p AgentUploadPar
 	if p.RunID == "" || p.AgentID == "" {
 		return nil, apperr.Invalid("attachment: run and agent required")
 	}
-	if s.signer == nil {
-		return nil, errors.New("attachment: storage not configured")
+	filename, contentType, err := s.machineUploadType(ctx, p.Filename)
+	if err != nil {
+		return nil, err
 	}
-	filename := sanitizeUploadFilename(p.Filename)
-	contentType, ok := agentUploadTypes[strings.ToLower(path.Ext(filename))]
-	if !ok {
-		return nil, ErrUnsupportedUploadType
-	}
-	if p.Size <= 0 || p.Size > model.UploadMaxBytes {
+	if !s.machineUploadSizeOK(ctx, p.Size) {
 		return nil, ErrUploadTooLarge
-	}
-	if s.limits != nil {
-		if !s.limits.AllowsExtension(ctx, filename) {
-			return nil, ErrUnsupportedUploadType
-		}
-		if !s.limits.AllowsSize(ctx, p.Size) {
-			return nil, ErrUploadTooLarge
-		}
 	}
 	// One byte past the declared size proves a lie without reading further.
 	data, err := io.ReadAll(io.LimitReader(p.Body, p.Size+1))
@@ -101,20 +98,70 @@ func (s *AttachmentService) UploadForAgent(ctx context.Context, p AgentUploadPar
 	if int64(len(data)) != p.Size {
 		return nil, apperr.Invalid("attachment: upload size mismatch: got %d want %d", len(data), p.Size)
 	}
+	a := newMachineAttachment(filename, contentType, data, p.AgentID)
+	a.RunID = p.RunID
+	return s.storeVerified(ctx, a, contentType, data)
+}
+
+// BotUploadParams is one file a bot uploads to post.
+type BotUploadParams struct {
+	BotID    string
+	Filename string // untrusted; sanitised to a base name
+	Data     []byte
+}
+
+// UploadForBot stores and verifies one file a bot will put on its posts,
+// under the agent uploads' allow-list, limits and checks.
+func (s *AttachmentService) UploadForBot(ctx context.Context, p BotUploadParams) (*model.Attachment, error) {
+	filename, contentType, err := s.machineUploadType(ctx, p.Filename)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Data) == 0 {
+		return nil, apperr.Invalid("attachment: %s is empty", filename)
+	}
+	if !s.machineUploadSizeOK(ctx, int64(len(p.Data))) {
+		return nil, ErrUploadTooLarge
+	}
+	return s.storeVerified(ctx, newMachineAttachment(filename, contentType, p.Data, p.BotID), contentType, p.Data)
+}
+
+// machineUploadType vets the name of a file an agent or a bot uploads: there
+// must be storage, and the extension must be on the allow-list and allowed in
+// the workspace. It returns the sanitised name and the type the extension
+// decides.
+func (s *AttachmentService) machineUploadType(ctx context.Context, name string) (filename, contentType string, err error) {
+	if s.signer == nil {
+		return "", "", ErrStorageNotConfigured
+	}
+	filename = sanitizeUploadFilename(name)
+	contentType, ok := machineUploadTypes[strings.ToLower(path.Ext(filename))]
+	if !ok || s.limits != nil && !s.limits.AllowsExtension(ctx, filename) {
+		return "", "", ErrUnsupportedUploadType
+	}
+	return filename, contentType, nil
+}
+
+// machineUploadSizeOK reports whether an agent or bot upload of size bytes
+// fits model.UploadMaxBytes and the workspace's limit.
+func (s *AttachmentService) machineUploadSizeOK(ctx context.Context, size int64) bool {
+	return size > 0 && size <= model.UploadMaxBytes && (s.limits == nil || s.limits.AllowsSize(ctx, size))
+}
+
+// newMachineAttachment is the row for bytes the server stores itself.
+func newMachineAttachment(filename, contentType string, data []byte, createdBy string) *model.Attachment {
 	sum := sha256.Sum256(data)
 	id := store.NewID()
-	a := &model.Attachment{
+	return &model.Attachment{
 		ID:          id,
 		SHA256:      hex.EncodeToString(sum[:]),
-		Size:        p.Size,
+		Size:        int64(len(data)),
 		ContentType: contentType,
 		Filename:    filename,
 		S3Key:       "attachments/" + id,
-		CreatedBy:   p.AgentID,
-		RunID:       p.RunID,
+		CreatedBy:   createdBy,
 		CreatedAt:   time.Now(),
 	}
-	return s.storeVerified(ctx, a, contentType, data)
 }
 
 // storeVerified stores the bytes of a new attachment row and verifies them
@@ -165,7 +212,7 @@ type ImportImageParams struct {
 // upload. The row is nobody's draft: the caller takes a reference on it.
 func (s *AttachmentService) ImportImage(ctx context.Context, p ImportImageParams) (*model.Attachment, error) {
 	if s.signer == nil {
-		return nil, errors.New("attachment: storage not configured")
+		return nil, ErrStorageNotConfigured
 	}
 	if len(p.Data) == 0 || int64(len(p.Data)) > model.UploadMaxBytes {
 		return nil, ErrUploadTooLarge
@@ -175,18 +222,7 @@ func (s *AttachmentService) ImportImage(ctx context.Context, p ImportImageParams
 	if !ok {
 		return nil, ErrUnsupportedUploadType
 	}
-	sum := sha256.Sum256(p.Data)
-	id := store.NewID()
-	a := &model.Attachment{
-		ID:          id,
-		SHA256:      hex.EncodeToString(sum[:]),
-		Size:        int64(len(p.Data)),
-		ContentType: contentType,
-		Filename:    sanitizeUploadFilename(p.Name) + ext,
-		S3Key:       "attachments/" + id,
-		CreatedBy:   p.CreatedBy,
-		CreatedAt:   time.Now(),
-	}
+	a := newMachineAttachment(sanitizeUploadFilename(p.Name)+ext, contentType, p.Data, p.CreatedBy)
 	return s.storeVerified(ctx, a, contentType, p.Data)
 }
 

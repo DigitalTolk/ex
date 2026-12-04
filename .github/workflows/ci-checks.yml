@@ -32,7 +32,7 @@ jobs:
           version: latest
           args: --timeout=5m
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -78,7 +78,7 @@ jobs:
         # annotations on irreducible defensive code (see COVERAGE.md). The raw
         # `go tool cover` total does NOT honor them, so it must not gate here —
         # this mirrors the Makefile's `check` target exactly.
-        run: go run github.com/vladopajic/go-test-coverage/v2@v2.23.0 --config=.testcoverage.yml
+        run: go run github.com/vladopajic/go-test-coverage/v2@v2.23.1 --config=.testcoverage.yml
 
       - name: Upload backend coverage to Coveralls
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
@@ -101,7 +101,7 @@ jobs:
       # vitest launches the browsers this image pre-installs, and a mismatch
       # fails with "Executable doesn't exist". The -1 revision is the same
       # Playwright on the node:26 base.
-      image: ghcr.io/digitaltolk/docker-builder-playwright:1.65.1-1
+      image: ghcr.io/digitaltolk/docker-builder-playwright:1.65.2
     needs: lint
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

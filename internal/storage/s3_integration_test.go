@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	// answers "repository does not exist"); Chainguard's build of the same
 	// server is public. It runs as a non-root user, hence the data dir in /tmp.
 	req := testcontainers.ContainerRequest{
-		Image:        "cgr.dev/chainguard/minio@sha256:b9b1cce81a4a6cc9bf250e68d621cc0b9fb8ed15aefe18fcd1840525eab6a81a",
+		Image:        "cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7",
 		ExposedPorts: []string{"9000/tcp"},
 		Env:          map[string]string{"MINIO_ROOT_USER": minioUser, "MINIO_ROOT_PASSWORD": minioPass},
 		Cmd:          []string{"server", "/tmp/data"},

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DigitalTolk/ex/internal/apperr"
 	"github.com/DigitalTolk/ex/internal/model"
 	"github.com/DigitalTolk/ex/internal/store"
 )
@@ -192,6 +193,57 @@ func TestUploadForAgent_Rejections(t *testing.T) {
 			t.Fatalf("object cleanup not attempted: %v", signer.deleted)
 		}
 	})
+}
+
+// A bot's upload is stored, checked and owned like an agent's, bound to no run.
+func TestUploadForBot_StoresAndVerifiesTheBotsFile(t *testing.T) {
+	svc, st, signer := newAgentUploadSvc()
+	data := agentPNG(t)
+	a, err := svc.UploadForBot(context.Background(), BotUploadParams{BotID: "u-bot", Filename: "charts/Uptime.PNG", Data: data})
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	if a.CreatedBy != "u-bot" || a.RunID != "" || a.ContentType != "image/png" || a.Filename != "Uptime.PNG" || a.Size != int64(len(data)) {
+		t.Fatalf("row = %+v", a)
+	}
+	if a.Width != 2 || a.Height != 2 || a.SHA256 != sha256Hex(data) || !bytes.Equal(signer.objects[a.S3Key], data) {
+		t.Fatalf("not stored as uploaded: %+v", a)
+	}
+	if st.byID[a.ID].VerifiedETag == "" {
+		t.Fatalf("not verified: %+v", st.byID[a.ID])
+	}
+}
+
+func TestUploadForBot_Rejections(t *testing.T) {
+	ctx := context.Background()
+	data := agentPNG(t)
+	upload := func(svc *AttachmentService, name string, data []byte) error {
+		_, err := svc.UploadForBot(ctx, BotUploadParams{BotID: "u-bot", Filename: name, Data: data})
+		return err
+	}
+	if err := upload(NewAttachmentService(newMockAttachmentStore(), nil, nil), "a.png", data); !errors.Is(err, ErrStorageNotConfigured) {
+		t.Fatalf("no storage: %v", err)
+	}
+	svc, _, _ := newAgentUploadSvc()
+	for _, name := range []string{"run.sh", "x.svg", "noext"} {
+		if err := upload(svc, name, data); !errors.Is(err, ErrUnsupportedUploadType) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if err := upload(svc, "a.png", nil); !errors.Is(err, apperr.ErrValidation) || !strings.Contains(err.Error(), "a.png is empty") {
+		t.Fatalf("empty file: %v", err)
+	}
+	if err := upload(svc, "a.txt", make([]byte, model.UploadMaxBytes+1)); !errors.Is(err, ErrUploadTooLarge) {
+		t.Fatalf("over the limit: %v", err)
+	}
+	svc.SetUploadLimits(fixedLimits{ext: false, size: true})
+	if err := upload(svc, "a.png", data); !errors.Is(err, ErrUnsupportedUploadType) {
+		t.Fatalf("workspace extension limit: %v", err)
+	}
+	svc.SetUploadLimits(fixedLimits{ext: true, size: false})
+	if err := upload(svc, "a.png", data); !errors.Is(err, ErrUploadTooLarge) {
+		t.Fatalf("workspace size limit: %v", err)
+	}
 }
 
 type errReader struct{}

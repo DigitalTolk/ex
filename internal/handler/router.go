@@ -414,6 +414,7 @@ func NewRouter(d *Deps) http.Handler {
 		mux.Handle("POST /api/v4/channels", middleware.WrapFunc(mattermostH.CreateChannel, mmLimit, mmAuth, writeLimit))
 		mux.Handle("POST /api/v4/channels/direct", middleware.WrapFunc(mattermostH.CreateDirectChannel, mmLimit, mmAuth, writeLimit))
 		mux.Handle("POST /api/v4/channels/{channel_id}/members", middleware.WrapFunc(mattermostH.AddChannelMember, mmLimit, mmAuth, writeLimit))
+		mux.Handle("POST /api/v4/files", middleware.WrapFunc(mattermostH.UploadFile, mmLimit, mmAuth, writeLimit))
 		mux.Handle("POST /api/v4/posts", middleware.WrapFunc(mattermostH.CreatePost, mmLimit, mmAuth, writeLimit))
 	}
 
