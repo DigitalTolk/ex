@@ -382,6 +382,16 @@
     }
   },
   {
+    "case": "row: not the agent's message",
+    "status": 403,
+    "body": {
+      "error": {
+        "code": "not_your_message",
+        "message": "not the agent's message"
+      }
+    }
+  },
+  {
     "case": "row: invalid view",
     "status": 400,
     "body": {

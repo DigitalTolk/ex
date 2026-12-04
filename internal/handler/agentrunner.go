@@ -775,10 +775,19 @@ func readAgentPost(w http.ResponseWriter, r *http.Request, dest any) bool {
 	msg := "invalid JSON"
 	var typeErr *json.UnmarshalTypeError
 	if errors.As(err, &typeErr) && typeErr.Field != "" {
-		msg = fmt.Sprintf("%s must be %s, not a %s", typeErr.Field, jsonKind(typeErr.Type), typeErr.Value)
+		msg = fmt.Sprintf("%s must be %s, not %s", typeErr.Field, jsonKind(typeErr.Type), withArticle(typeErr.Value))
 	}
 	writeError(w, http.StatusBadRequest, "bad_request", msg)
 	return false
+}
+
+// withArticle puts "a" or "an" before the JSON kind the decoder names
+// ("an object", "a string").
+func withArticle(kind string) string {
+	if kind != "" && strings.ContainsRune("aeiou", rune(kind[0])) {
+		return "an " + kind
+	}
+	return "a " + kind
 }
 
 // jsonKind names a Go type the way a JSON writer thinks of it.

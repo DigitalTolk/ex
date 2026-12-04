@@ -184,6 +184,7 @@ var bridgeMinimalInputs = map[string]string{
 	"add_reaction":       `{"messageID":"m","emoji":"x"}`,
 	"list_users":         `{}`,
 	"send_dm":            `{"userID":"u","body":"b"}`,
+	"update_message":     `{"messageID":"m","body":"b"}`,
 	"propose_reply":      `{"text":"t"}`,
 	"link_message":       `{"message_id":"m"}`,
 	"set_reminder":       `{"in_minutes":5}`,
