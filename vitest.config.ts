@@ -99,6 +99,10 @@ export default defineConfig({
         'src/types/index.ts',
         // tygo-generated wire-type mirror — import-type-only, never loaded.
         'src/types/generated.ts',
+        // tygo mirror of internal/model/icons: its constants are only read
+        // through `import type` (BlockIconName in src/types/index.ts), so no
+        // test ever loads it.
+        'src/types/generated-icons.ts',
       ],
       // Full 100% gate on every metric over the MERGED report — vitest
       // enforces it itself (non-zero exit), so `make check` and CI gate on
