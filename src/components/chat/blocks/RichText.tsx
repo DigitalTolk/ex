@@ -2,6 +2,7 @@ import { memo, type ReactNode } from 'react';
 import { CodeBlock } from '@/components/chat/CodeBlock';
 import { EmojiGlyph } from '@/components/EmojiGlyph';
 import { formatDate } from '@/lib/block-text';
+import { PersonCard } from './mentions';
 import { TINT } from '@/lib/card-tint';
 import { MENTION_PILL_BASE, MENTION_PILL_HIGHLIGHT, MENTION_PILL_OTHER } from '@/lib/markdown-hast';
 import { externalHref, isSafeUrl } from '@/lib/url-safety';
@@ -106,7 +107,7 @@ function Span({ span, inert }: { span: RichSpan; inert: boolean }) {
     case 'text':
       return <TextSpan span={span} inert={inert} />;
     case 'user':
-      return <UserMention userID={span.user} name={span.name} />;
+      return <UserMention userID={span.user} name={span.name} inert={inert} />;
     case 'channel':
       if (inert) return <span className={MENTION_PILL_BASE + MENTION_PILL_OTHER}>~{span.name}</span>;
       return (
@@ -165,10 +166,12 @@ function richHref(raw: string): string | undefined {
   return externalHref(raw) ?? (/^mailto:/i.test(raw) && isSafeUrl(raw) ? raw : undefined);
 }
 
-// A mention of the reader is highlighted, like one in markdown.
-function UserMention({ userID, name }: { userID: string; name: string }) {
+// A mention of the reader is highlighted, like one in markdown; a click
+// opens the person's profile card, as in a message. Inert (inside a
+// toggle's summary, which is itself the button) it stays a plain pill.
+function UserMention({ userID, name, inert }: { userID: string; name: string; inert: boolean }) {
   const isSelf = useBlockScope()?.currentUserId === userID;
-  return (
+  const pill = (
     <span
       data-testid="mention-pill"
       data-mention-user-id={userID}
@@ -177,6 +180,12 @@ function UserMention({ userID, name }: { userID: string; name: string }) {
     >
       @{name}
     </span>
+  );
+  if (inert || !userID) return pill;
+  return (
+    <PersonCard userId={userID} name={name}>
+      {pill}
+    </PersonCard>
   );
 }
 

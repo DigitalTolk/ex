@@ -117,6 +117,9 @@ func (n *blockNormalizer) normalizeMessage(ctx context.Context, blocks model.Blo
 		if attachments[i].Blocks, err = n.normalize(ctx, fmt.Sprintf("attachments[%d].blocks", i), attachments[i].Blocks); err != nil {
 			return nil, err
 		}
+		if err := cardHeader(fmt.Sprintf("attachments[%d]", i), &attachments[i]); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkStoredBlocksSize(out, attachments); err != nil {
 		return nil, err
@@ -136,7 +139,11 @@ func (n *blockNormalizer) reserveIDs(in model.Blocks) {
 func (n *blockNormalizer) block(ctx context.Context, at string, b model.Block) (model.Block, bool, error) {
 	switch b.Type {
 	case model.BlockSection, model.BlockActions, model.BlockContext, model.BlockDivider, model.BlockHeader, model.BlockImage,
-		model.BlockRichText, model.BlockCallout, model.BlockToggle, model.BlockTable, model.BlockColumns, model.BlockChart:
+		model.BlockRichText, model.BlockCallout, model.BlockToggle, model.BlockTable, model.BlockColumns, model.BlockChart,
+		model.BlockFacts, model.BlockProgress, model.BlockStats, model.BlockDetails, model.BlockChecklist,
+		model.BlockSteps, model.BlockTimeline, model.BlockPeople, model.BlockList, model.BlockRecord, model.BlockQuote, model.BlockBars,
+		model.BlockLinks, model.BlockLineItems, model.BlockAgenda, model.BlockEvent, model.BlockReview,
+		model.BlockTabs, model.BlockChanges:
 	default:
 		// Unknown kinds are skipped: the rest of the message still shows.
 		return model.Block{}, false, nil
@@ -180,6 +187,30 @@ func (n *blockNormalizer) block(ctx context.Context, at string, b model.Block) (
 		out.Content = content
 	case model.BlockCallout, model.BlockToggle, model.BlockTable, model.BlockColumns, model.BlockChart:
 		keep, err := n.layoutBlock(ctx, at, b, &out)
+		if err != nil || !keep {
+			return model.Block{}, false, err
+		}
+	case model.BlockFacts, model.BlockProgress, model.BlockStats, model.BlockDetails, model.BlockChecklist:
+		keep, err := n.statusBlock(at, b, &out)
+		if err != nil || !keep {
+			return model.Block{}, false, err
+		}
+	case model.BlockDivider:
+		if err := divider(at, b, &out); err != nil {
+			return model.Block{}, false, err
+		}
+	case model.BlockTabs:
+		keep, err := n.tabs(ctx, at, b, &out)
+		if err != nil || !keep {
+			return model.Block{}, false, err
+		}
+	case model.BlockSteps, model.BlockTimeline, model.BlockPeople, model.BlockList, model.BlockRecord, model.BlockQuote, model.BlockBars, model.BlockChanges:
+		keep, err := n.moreBlock(at, b, &out)
+		if err != nil || !keep {
+			return model.Block{}, false, err
+		}
+	case model.BlockLinks, model.BlockLineItems, model.BlockAgenda, model.BlockEvent, model.BlockReview:
+		keep, err := n.presetBlock(at, b, &out)
 		if err != nil || !keep {
 			return model.Block{}, false, err
 		}
@@ -327,8 +358,14 @@ func (n *blockNormalizer) button(ctx context.Context, at string, e model.BlockEl
 	switch e.Style {
 	case "", model.ButtonPrimary, model.ButtonDanger:
 		out.Style = e.Style
+	case model.ButtonLink:
+		// Plain link text: only a link can look like one.
+		if e.URL == "" {
+			return model.BlockElement{}, invalidBlocks("%s: style link is for buttons with a url", at)
+		}
+		out.Style = e.Style
 	default:
-		return model.BlockElement{}, invalidBlocks("%s: style must be primary or danger", at)
+		return model.BlockElement{}, invalidBlocks("%s: style must be primary, danger or link", at)
 	}
 	switch e.ExAction {
 	case "", model.ExActionAck, model.ExActionVote:

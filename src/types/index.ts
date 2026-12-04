@@ -165,7 +165,8 @@ export interface ButtonElement {
   text: BlockText;
   action_id: string;
   value?: string;
-  style?: 'primary' | 'danger';
+  // link: a url button drawn as plain link text.
+  style?: 'primary' | 'danger' | 'link';
   url?: string;
   confirm?: ConfirmDialog;
   // Who may see and click it; absent means everyone who sees the message.
@@ -215,7 +216,8 @@ export type Block =
   | { type: 'section'; block_id: string; text?: BlockText; fields?: BlockText[]; accessory?: RowElement | ImageElement }
   | { type: 'actions'; block_id: string; elements: RowElement[] }
   | { type: 'context'; block_id: string; elements: (TextElement | ImageElement)[] }
-  | { type: 'divider'; block_id: string }
+  // A divider may carry a short label, centred between its lines.
+  | { type: 'divider'; block_id: string; text?: BlockText }
   | { type: 'image'; block_id: string; image_url: string; alt_text: string; text?: BlockText; image_width?: number; image_height?: number }
   | { type: 'rich_text'; block_id: string; content: RichNode[] }
   | { type: 'callout'; block_id: string; icon?: string; color: RichColor; content: RichNode[] }
@@ -227,7 +229,181 @@ export type Block =
   // callouts and charts (the server refuses anything else).
   | { type: 'columns'; block_id: string; blocks: Block[] }
   | { type: 'column'; block_id: string; width?: number; blocks?: Block[] }
-  | { type: 'chart'; block_id: string; kind: 'bar' | 'line' | 'donut'; text?: BlockText; labels: string[]; series: ChartSeries[]; unit?: string };
+  | { type: 'chart'; block_id: string; kind: 'bar' | 'line' | 'donut'; text?: BlockText; labels: string[]; series: ChartSeries[]; unit?: string }
+  // Status blocks: every icon, colour and status is from a closed set the
+  // server checked; texts are capped there.
+  | { type: 'facts'; block_id: string; variant: 'inline' | 'chips'; items: FactItem[] }
+  | { type: 'progress'; block_id: string; items: ProgressPart[]; total?: number; text?: BlockText }
+  | { type: 'stats'; block_id: string; items: StatTile[] }
+  | { type: 'details'; block_id: string; variant?: 'rows' | 'grid'; items: DetailRow[]; collapse_after?: number }
+  | { type: 'checklist'; block_id: string; items: CheckItem[]; collapse_after?: number }
+  | { type: 'steps'; block_id: string; items: StepItem[] }
+  | { type: 'timeline'; block_id: string; variant?: 'events' | 'schedule'; items: TimelineEvent[]; collapse_after?: number }
+  | { type: 'people'; block_id: string; variant: 'list' | 'stack'; items: PersonItem[]; text?: BlockText }
+  | { type: 'links'; block_id: string; items: LinkItem[] }
+  // An event: start (and end) are Unix seconds; items are facts (where, who).
+  | { type: 'event'; block_id: string; text: BlockText; start: number; end?: number; items?: FactItem[] }
+  // Team blocks. A record's icon is an emoji name (like a callout's); its
+  // rows are details rows. Amounts are strings the app formatted.
+  | {
+      type: 'record';
+      block_id: string;
+      text: BlockText;
+      subtitle?: string;
+      icon?: string;
+      color: RichColor;
+      badge?: BlockBadge;
+      // Dated: the tile shows the day and the subtitle the time range.
+      start?: number;
+      end?: number;
+      variant?: 'rows' | 'grid';
+      items?: DetailRow[];
+    }
+  // General rows: each leads with an icon tile, a picture or a status mark.
+  | { type: 'list'; block_id: string; variant?: 'divided' | 'plain'; items: ListRow[]; footer?: LineTotal[]; collapse_after?: number }
+  // 2 to 5 panes, one shown at a time; each holds what a column may hold.
+  | { type: 'tabs'; block_id: string; tabs: BlockTab[] }
+  | { type: 'changes'; block_id: string; items: ChangeRow[] }
+  | { type: 'quote'; block_id: string; content: RichNode[]; rating?: number; author?: PersonItem }
+  | { type: 'review'; block_id: string; content: RichNode[]; rating?: number; author?: PersonItem }
+  | { type: 'line_items'; block_id: string; items: LineItem[]; totals?: LineTotal[] }
+  | { type: 'bars'; block_id: string; items: BarItem[]; unit?: string; text?: BlockText }
+  | { type: 'agenda'; block_id: string; items: AgendaSlot[] };
+
+export interface LineItem {
+  text?: string;
+  spans?: RichSpan[];
+  label?: string;
+  value?: string;
+}
+
+export interface LineTotal {
+  label: string;
+  value: string;
+}
+
+export interface BarItem {
+  text: string;
+  count?: number;
+  value?: string;
+  color: RichColor;
+}
+
+export interface AgendaSlot {
+  timestamp: number;
+  end?: number;
+  spans: RichSpan[];
+  label?: string;
+  color: RichColor;
+}
+
+// The icons a block may name: built from the tygo mirror of
+// internal/model/icons, the one list, so a renamed or added Go icon fails
+// `tsc -b` wherever the client draws icons (StatusBlocks.tsx).
+export type BlockIconName = (typeof blockIcons)[keyof typeof blockIcons];
+
+export interface BlockBadge {
+  text: string;
+  color: RichColor;
+}
+
+export interface FactItem {
+  icon?: BlockIconName;
+  spans: RichSpan[];
+  color?: RichColor;
+}
+
+export interface ProgressPart {
+  count?: number;
+  label?: string;
+  color: RichColor;
+}
+
+export interface StatTile {
+  label?: string;
+  value?: string;
+  suffix?: string;
+  color?: RichColor;
+  icon?: BlockIconName;
+  icons?: BlockIconName[];
+  badge?: BlockBadge;
+  // A trend line (2 to 30 values) and a goal bar (0 to 1).
+  spark?: number[];
+  progress?: number;
+}
+
+export interface DetailRow {
+  copy?: boolean;
+  label?: string;
+  icon?: BlockIconName;
+  spans?: RichSpan[];
+}
+
+export type CheckStatus = 'pass' | 'fail' | 'warn' | 'skip' | 'pending' | 'running';
+
+export interface StepItem {
+  status: CheckStatus;
+  label: string;
+  meta?: string;
+}
+
+export interface TimelineEvent {
+  timestamp: number;
+  end?: number;
+  color: RichColor;
+  spans: RichSpan[];
+  label?: string;
+  detail?: string;
+}
+
+export interface BlockTab {
+  label: string;
+  blocks: Block[];
+}
+
+// Only from: removed. Only to: added. Both: changed.
+export interface ChangeRow {
+  label: string;
+  from?: string;
+  to?: string;
+}
+
+export interface ListRow {
+  copy?: boolean;
+  icon?: BlockIconName;
+  color?: RichColor;
+  user?: string;
+  name?: string;
+  status?: CheckStatus;
+  // A row with a url is a link, titled with plain text; otherwise spans.
+  url?: string;
+  text?: string;
+  spans?: RichSpan[];
+  label?: string;
+  value?: string;
+}
+
+// user is the ex user ID the server resolved; absent when nobody matched,
+// and then name is what the app sent.
+export interface PersonItem {
+  user?: string;
+  name?: string;
+  label?: string;
+}
+
+export interface LinkItem {
+  url: string;
+  text: string;
+  label?: string;
+  icon?: BlockIconName;
+}
+
+export interface CheckItem {
+  status: CheckStatus;
+  spans: RichSpan[];
+  meta?: string;
+  detail?: string;
+}
 
 export interface ChartSeries {
   name?: string;
@@ -405,6 +581,12 @@ export interface MessageAttachment {
   icon?: string;
   // Blocks inside the card sit on its tint.
   blocks?: Block[];
+  // Rich webhooks: a summary and a badge at the title's right, a title strip
+  // tinted in the card's colour, and an outcome column on the card's left.
+  title_meta?: string;
+  badge?: BlockBadge;
+  header_style?: 'band';
+  verdict?: { label?: string; value?: string };
   // Set by the server on a rich webhook's cards, which are drawn tinted; a
   // classic webhook's cards keep their side bar.
   rich?: boolean;
@@ -802,6 +984,7 @@ export interface ScheduledMessage {
 // shape, so a renamed json tag, a new required field, or a changed type in Go
 // fails `tsc -b` here — while the richer narrowings (string-literal unions,
 // docs) stay hand-written.
+import type * as blockIcons from './generated-icons';
 import type * as wire from './generated';
 
 type AssertAssignable<T extends U, U> = T;
