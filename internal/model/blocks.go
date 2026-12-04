@@ -95,8 +95,8 @@ const (
 	BlockTabs = "tabs"
 	// BlockChanges is what changed: rows of a label with its value before
 	// and after (a value only before was removed, only after was added).
-	BlockChanges = "changes"
-	BlockLinks   = "links"
+	BlockChanges   = "changes"
+	BlockLinks     = "links"
 	BlockLineItems = "line_items"
 	BlockAgenda    = "agenda"
 	BlockEvent     = "event"
@@ -794,7 +794,7 @@ func BlockTexts(blocks Blocks, attachments []MessageAttachment) []string {
 				out = append(out, b.Badge.Text)
 			}
 			if b.Author != nil {
-				out = append(out, strings.TrimSpace(b.Author.Name+" "+b.Author.Text+" "+b.Author.Label))
+				out = append(out, strings.Join(strings.Fields(b.Author.Name+" "+b.Author.Text+" "+b.Author.Label), " "))
 			}
 			for _, t := range append(append([]BlockItem{}, b.Footer...), b.Totals...) {
 				out = append(out, strings.TrimSpace(t.Label+" "+t.Value))

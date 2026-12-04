@@ -842,14 +842,12 @@ export const ListBlock = memo(function ListBlock({ block }: { block: Extract<Blo
               const Icon = mark.icon;
               return <Icon className={cn('size-4 shrink-0', mark.className)} role="img" aria-label={mark.label} />;
             })()
-          ) : row.user || (row.name && !row.icon) ? (
-            row.user ? (
-              <PersonCard userId={row.user} name={row.name ?? ''} className="inline-flex shrink-0 cursor-pointer">
-                <UserAvatar displayName={row.name ?? ''} avatarURL={map.get(row.user)?.avatarURL} className="h-8 w-8" maxInitials={1} />
-              </PersonCard>
-            ) : (
-              <UserAvatar displayName={row.name ?? ''} className="h-8 w-8" maxInitials={1} />
-            )
+          ) : row.user ? (
+            <PersonCard userId={row.user} name={row.name ?? ''} className="inline-flex shrink-0 cursor-pointer">
+              <UserAvatar displayName={row.name ?? ''} avatarURL={map.get(row.user)?.avatarURL} className="h-8 w-8" maxInitials={1} />
+            </PersonCard>
+          ) : row.name && !row.icon ? (
+            <UserAvatar displayName={row.name} className="h-8 w-8" maxInitials={1} />
           ) : row.icon ? (
             <span
               className={cn(
