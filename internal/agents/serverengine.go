@@ -826,24 +826,25 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"body": map[string]any{"type": "string", "description": "The message to your creator (markdown)."},
+					"body":   map[string]any{"type": "string", "description": "The message to your creator (markdown). May be empty when blocks are given."},
+					"blocks": agentBlocksSchema(false),
 				},
-				"required":             []string{"body"},
 				"additionalProperties": false,
 			},
 			Call: func(ctx context.Context, input json.RawMessage) (string, bool) {
 				var in struct {
-					Body string `json:"body"`
+					Body   string       `json:"body"`
+					Blocks model.Blocks `json:"blocks"`
 				}
-				if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Body) == "" {
-					return "bad input: body required", true
+				if err := json.Unmarshal(input, &in); err != nil || (strings.TrimSpace(in.Body) == "" && len(in.Blocks) == 0) {
+					return "bad input: body or blocks required", true
 				}
 				conv, err := o.ownerDM.GetOrCreateDM(ctx, run.InvokerID, run.AgentID)
 				if err != nil {
 					return "DM open failed: " + err.Error(), true
 				}
 				body := o.LinkifyMentions(ctx, run, in.Body)
-				if _, err := o.messages.SendAsAgentRun(ctx, run.AgentID, run.InvokerID, conv.ID, service.ParentConversation, body, "", run.ID); err != nil {
+				if _, err := o.messages.SendAsAgentRunBlocks(ctx, run.AgentID, run.InvokerID, conv.ID, service.ParentConversation, body, "", run.ID, in.Blocks); err != nil {
 					return "DM send failed: " + err.Error(), true
 				}
 				return "sent privately to your creator", false
@@ -861,19 +862,20 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"body":          map[string]any{"type": "string", "description": "The message (markdown; @mentions become chips)."},
+					"body":          map[string]any{"type": "string", "description": "The message (markdown; @mentions become chips). May be empty when blocks are given."},
 					"attachmentIDs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Files to attach: ids returned by create_file (this run's own files only)."},
+					"blocks":        agentBlocksSchema(true),
 				},
-				"required":             []string{"body"},
 				"additionalProperties": false,
 			},
 			Call: func(ctx context.Context, input json.RawMessage) (string, bool) {
 				var in struct {
-					Body          string   `json:"body"`
-					AttachmentIDs []string `json:"attachmentIDs"`
+					Body          string       `json:"body"`
+					AttachmentIDs []string     `json:"attachmentIDs"`
+					Blocks        model.Blocks `json:"blocks"`
 				}
-				if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Body) == "" {
-					return "bad input: body required", true
+				if err := json.Unmarshal(input, &in); err != nil || (strings.TrimSpace(in.Body) == "" && len(in.Blocks) == 0) {
+					return "bad input: body or blocks required", true
 				}
 				files := o.runOwnedAttachments(ctx, run, in.AttachmentIDs)
 				if len(files) != len(in.AttachmentIDs) {
@@ -887,7 +889,7 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 					return "per-run post cap reached — finish with your final answer", true
 				}
 				text := o.LinkifyMentions(ctx, run, in.Body)
-				msg, err := o.messages.SendAsAgentRun(ctx, run.AgentID, run.InvokerID, run.ParentID, run.ParentType, text, o.replyThreadRoot(run), run.ID, files...)
+				msg, err := o.messages.SendAsAgentRunBlocks(ctx, run.AgentID, run.InvokerID, run.ParentID, run.ParentType, text, o.replyThreadRoot(run), run.ID, in.Blocks, files...)
 				if err != nil {
 					return "post rejected: " + err.Error(), true
 				}

@@ -44,6 +44,7 @@ var errorMappings = []errorMapping{
 	{service.ErrWebhookUnavailable, http.StatusServiceUnavailable, "unavailable", "webhook delivery temporarily unavailable, retry shortly"},
 	{service.ErrReservedEmoji, http.StatusBadRequest, "reserved_emoji", "that emoji is reserved for run states"},
 	{service.ErrInvalidBlocks, http.StatusBadRequest, "invalid_blocks", ""},
+	{service.ErrNotAgentsMessage, http.StatusForbidden, "not_your_message", ""},
 	// A form the webhooks panel previews that views.open would refuse.
 	{service.ErrInvalidView, http.StatusBadRequest, "invalid_view", ""},
 	{service.ErrCardChanged, http.StatusConflict, "card_changed", ""},

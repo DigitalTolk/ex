@@ -1255,6 +1255,144 @@ export const BlockColumn = "column";
  */
 export const BlockChart = "chart";
 /**
+ * BlockFacts is a line of short facts, each with an icon from ex's set
+ * (where, how long, on what, by whom); Variant "chips" draws each as a
+ * rounded chip.
+ */
+export const BlockFacts = "facts";
+/**
+ * BlockProgress is a bar split into coloured parts that add up to a
+ * whole (passed, retried, failed), with a legend and a caption.
+ */
+export const BlockProgress = "progress";
+/**
+ * BlockStats is 1 to 6 number tiles: a label, a value with an optional
+ * suffix, and an optional trend badge or icon row.
+ */
+export const BlockStats = "stats";
+/**
+ * BlockDetails is a list of label and value rows, labels on the left.
+ */
+export const BlockDetails = "details";
+/**
+ * BlockChecklist is a list of items, each with a status mark (pass, fail,
+ * warn, skip, pending, running), an optional time on the right and an
+ * optional detail line under it.
+ */
+export const BlockChecklist = "checklist";
+/**
+ * BlockSteps is a pipeline: 2 to 8 stages in a row (stacked when
+ * narrow), each with a status mark, a label and an optional time.
+ */
+export const BlockSteps = "steps";
+/**
+ * BlockTimeline is events in time order: each a time (shown in the
+ * reader's zone), a coloured dot and its text.
+ */
+export const BlockTimeline = "timeline";
+/**
+ * BlockPeople is people with their pictures: a list with a role beside
+ * each name, or Variant "stack", overlapping pictures with a label.
+ */
+export const BlockPeople = "people";
+/**
+ * BlockLinks is a list of links, each with an icon, a title and a quiet
+ * second line (where it goes). Nothing is fetched to draw it.
+ */
+export const BlockLinks = "links";
+/**
+ * BlockEvent is a dated thing: a date tile, a title, the time range in
+ * the reader's zone and up to 6 facts (where, who).
+ */
+export const BlockEvent = "event";
+/**
+ * People variants.
+ */
+export const PeopleList = "list";
+/**
+ * People variants.
+ */
+export const PeopleStack = "stack";
+/**
+ * Facts variants.
+ */
+export const FactsInline = "inline";
+/**
+ * Facts variants.
+ */
+export const FactsChips = "chips";
+/**
+ * Checklist statuses.
+ */
+export const CheckPass = "pass";
+/**
+ * Checklist statuses.
+ */
+export const CheckFail = "fail";
+/**
+ * Checklist statuses.
+ */
+export const CheckWarn = "warn";
+/**
+ * Checklist statuses.
+ */
+export const CheckSkip = "skip";
+/**
+ * Checklist statuses.
+ */
+export const CheckPending = "pending";
+/**
+ * Checklist statuses.
+ */
+export const CheckRunning = "running";
+/**
+ * BlockBadge is a small coloured label: a card's PASSED, a stat's trend.
+ */
+export interface BlockBadge {
+  text: string;
+  color?: string;
+}
+/**
+ * BlockItem is one entry of a facts, progress, stats, details or checklist
+ * block; each kind reads its own fields:
+ *   - facts: Icon, and Text or Spans; Color tints a chip.
+ *   - progress: Count, Color and Label (the legend).
+ *   - stats: Label, Value, Suffix, Color (the value's), and Badge or Icons.
+ *   - details: Label, Icon, and Text or Spans (the value).
+ *   - checklist: Status, Text or Spans, Meta (right, e.g. "41s") and Detail
+ *     (a monospace line under the item).
+ *   - steps: Status, Label and Meta.
+ *   - timeline: Timestamp (Unix seconds), Color (the dot), Text or Spans,
+ *     and Detail (a quiet line under it).
+ *   - people: User (an ID or email in; the ID out) with Name (the display
+ *     name ex resolved), and Label (their role).
+ *   - links: URL, Text (the title), Label (the second line) and Icon.
+ * On the way in, Text is a plain shorthand for a single text span; ex stores
+ * Spans.
+ */
+export interface BlockItem {
+  icon?: string;
+  icons?: string[];
+  label?: string;
+  text?: string;
+  spans?: RichSpan[];
+  value?: string;
+  suffix?: string;
+  count?: number /* float64 */;
+  color?: string;
+  badge?: BlockBadge;
+  status?: string;
+  meta?: string;
+  detail?: string;
+  /**
+   * Timestamp is a timeline event's time, Unix seconds.
+   */
+  timestamp?: number /* int64 */;
+  user?: string;
+  name?: string;
+  url?: string;
+}
+/**
  * Chart kinds.
  */
 export const ChartBar = "bar";
@@ -1525,13 +1663,17 @@ export interface SelectOption {
   url?: string;
 }
 /**
- * Button styles.
+ * Button styles. ButtonLink draws a link button as plain link text.
  */
 export const ButtonPrimary = "primary";
 /**
- * Button styles.
+ * Button styles. ButtonLink draws a link button as plain link text.
  */
 export const ButtonDanger = "danger";
+/**
+ * Button styles. ButtonLink draws a link button as plain link text.
+ */
+export const ButtonLink = "link";
 /**
  * ExActionAck records who acknowledged first; the button gives way to
  * "Acknowledged by …".
@@ -1694,6 +1836,19 @@ export interface Block {
   labels?: string[];
   series?: ChartSeries[];
   unit?: string;
+  /**
+   * Facts, progress, stats, details and checklist entries (BlockItem);
+   * Variant picks the facts style; Total is a progress bar's whole when
+   * its parts don't fill it.
+   */
+  items?: BlockItem[];
+  variant?: string;
+  total?: number /* float64 */;
+  /**
+   * Start and End are an event's time range, Unix seconds (End optional).
+   */
+  start?: number /* int64 */;
+  end?: number /* int64 */;
 }
 /**
  * Blocks is a message's (or an attachment's) layout. DynamoDB stores it as
@@ -2929,11 +3084,34 @@ export interface MessageAttachment {
    */
   blocks?: Blocks;
   /**
+   * Rich webhooks only. TitleMeta is a short summary at the right of the
+   * title ("2 of 2 · 3 min"); Badge a coloured label there ("PASSED");
+   * HeaderStyle "band" draws the title on a strip tinted in the card's
+   * colour; Verdict puts the outcome in a column of that colour on the
+   * card's left.
+   */
+  title_meta?: string;
+  badge?: BlockBadge;
+  header_style?: string;
+  verdict?: CardVerdict;
+  /**
    * Rich marks a card posted by a rich webhook, drawn tinted. Set by the
    * server, never read from a payload: a classic card keeps the side bar
    * it always had.
    */
   rich?: boolean;
+}
+/**
+ * CardHeaderBand is the HeaderStyle that tints the title strip.
+ */
+export const CardHeaderBand = "band";
+/**
+ * CardVerdict is a card's outcome column: a short label ("PASSED") over a
+ * value ("2/2"), in the card's colour with its status icon.
+ */
+export interface CardVerdict {
+  label?: string;
+  value?: string;
 }
 export interface MessageAttachmentField {
   title?: string;

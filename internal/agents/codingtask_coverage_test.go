@@ -859,3 +859,7 @@ func TestCtaskCovCloseArmsAndBestEffortMessaging(t *testing.T) {
 		t.Fatalf("a close must survive messaging failures: %v %+v", err, got)
 	}
 }
+
+func (f *ctaskCovMsgs) SendAsAgentRunBlocks(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ model.Blocks, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}

@@ -6,7 +6,9 @@ import { BlockList } from '@/components/chat/blocks/MessageBlocks';
 import { BlockIcon } from '@/components/chat/blocks/BlockIcon';
 import { CircleCheck, CircleDot, CircleX, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { RichColor } from '@/types';
-import { cardClass, cardTint, HUE_TEXT } from '@/lib/card-tint';
+import { cardClass, cardTint, HUE_TEXT, TINT } from '@/lib/card-tint';
+import { Badge } from '@/components/chat/blocks/StatusBlocks';
+import { useMentionOpts } from '@/components/chat/blocks/mention-opts';
 import { cn } from '@/lib/utils';
 
 // Image src must be a real fetchable URL — http(s) only. isSafeUrl also admits
@@ -21,8 +23,10 @@ function safeImg(url?: string): string | undefined {
 // One markdown field of a webhook card. Memoized on its text: the message row
 // re-renders for hover, reactions and presence, and re-parsing every field of
 // every card on each of those was pure waste — the text did not change.
+// Mentions in it open the same cards as in a message (useMentionOpts).
 const MarkdownField = memo(function MarkdownField({ text, className }: { text: string; className: string }) {
-  return <div className={className}>{renderMarkdown(text)}</div>;
+  const opts = useMentionOpts();
+  return <div className={className}>{renderMarkdown(text, opts)}</div>;
 });
 
 // The meaning of a card's colour as a shape, so it never rests on colour
@@ -63,12 +67,32 @@ function CardLead({ att }: { att: MessageAttachment }) {
   return <Icon className={`h-[18px] w-[18px] shrink-0 ${HUE_TEXT[tint]}`} role="img" aria-label={STATUS_LABEL[tint]} data-testid="card-status-icon" />;
 }
 
+// The verdict column: the outcome in the card's colour on its left edge,
+// readable while scrolling past — its status icon, label and value.
+function VerdictColumn({ att, tint }: { att: MessageAttachment; tint: RichColor }) {
+  const Icon = STATUS_ICON[tint];
+  return (
+    <div
+      data-testid="card-verdict"
+      className={cn('-my-3 -ml-4 mr-4 flex w-28 shrink-0 flex-col items-center justify-center gap-1 px-3 py-4 text-center mobile:w-24', TINT[tint])}
+    >
+      <Icon className={cn('size-7', HUE_TEXT[tint])} role="img" aria-label={STATUS_LABEL[tint]} />
+      {att.verdict?.label && <div className={cn('text-xs font-semibold tracking-wider uppercase', HUE_TEXT[tint])}>{att.verdict.label}</div>}
+      {att.verdict?.value && <div className="text-2xl font-semibold leading-tight tabular-nums">{att.verdict.value}</div>}
+    </div>
+  );
+}
+
 export function MessageRichAttachments({ attachments, onContentHeightChange }: { attachments?: MessageAttachment[]; onContentHeightChange?: () => void }) {
   if (!attachments?.length) return null;
   return (
     // Capped so a card reads as one card on a wide screen, not a banner.
     <div className="mt-2 max-w-2xl space-y-2">
-      {attachments.map((att, index) => (
+      {attachments.map((att, index) => {
+        const tint = cardTint(att.color);
+        const verdict = att.verdict && tint ? tint : null;
+        const band = att.header_style === 'band' && tint ? tint : null;
+        return (
         <div key={index} className="space-y-1.5">
           {/* Pretext is the line above the card, as in Slack. */}
           {att.pretext && <MarkdownField className="text-sm prose-message" text={att.pretext} />}
@@ -76,10 +100,15 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
             data-testid="message-rich-attachment"
             // One card for every webhook, classic or rich: the page's surface,
             // an outline that starts in the card's hue, and a status icon.
-            className={cn('relative overflow-hidden rounded-lg px-4 py-3', !att.title && hasLead(att) && 'flex gap-2.5', cardClass(att.color))}
+            className={cn(
+              'relative overflow-hidden rounded-lg px-4 py-3',
+              verdict ? 'flex' : !att.title && hasLead(att) && 'flex gap-2.5',
+              cardClass(att.color),
+            )}
           >
+            {verdict && <VerdictColumn att={att} tint={verdict} />}
             {/* No title: the icon leads the card, beside its content, as in a callout. */}
-            {!att.title && <CardLead att={att} />}
+            {!att.title && !verdict && <CardLead att={att} />}
             {/* The first part sits at the card's top edge, whatever it is. */}
             <div className="min-w-0 flex-1 [&>*:first-child]:mt-0">
               {safeImg(att.thumb_url) && (
@@ -97,9 +126,18 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
                 </div>
               )}
               {att.title && (
-                <div className="mb-1 flex items-center gap-2 text-sm font-semibold">
-                  <CardLead att={att} />
-                  {externalHref(att.title_link) ? <a href={att.title_link} target="_blank" rel="noreferrer" className={LINK}>{att.title}</a> : att.title}
+                <div
+                  data-testid="card-title"
+                  // The band reaches the card's edges: its negative margins undo the
+                  // card's padding (the important top wins over the first-child reset).
+                  className={cn('mb-1 flex min-w-0 items-center gap-2 text-sm font-semibold', band && cn('-mx-4 -mt-3! mb-3 px-4 py-2.5', TINT[band]))}
+                >
+                  {!verdict && <CardLead att={att} />}
+                  <span className="min-w-0 flex-1 break-words">
+                    {externalHref(att.title_link) ? <a href={att.title_link} target="_blank" rel="noreferrer" className={LINK}>{att.title}</a> : att.title}
+                  </span>
+                  {att.title_meta && <span className="shrink-0 text-xs font-normal text-muted-foreground">{att.title_meta}</span>}
+                  {att.badge && <Badge badge={att.badge} solid={!!band && att.badge.color === band} />}
                 </div>
               )}
               {att.text && <MarkdownField className="text-sm prose-message" text={att.text} />}
@@ -142,7 +180,8 @@ export function MessageRichAttachments({ attachments, onContentHeightChange }: {
             </div>
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

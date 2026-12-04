@@ -313,6 +313,9 @@ type postMessageBody struct {
 	Body           string   `json:"body"`
 	IdempotencyKey string   `json:"idempotencyKey"`
 	AttachmentIDs  []string `json:"attachmentIDs"`
+	// Blocks lay the post out like a rich webhook's (agent rules:
+	// service.IncomingWebhookService.AgentBlocks).
+	Blocks model.Blocks `json:"blocks"`
 }
 
 // PostMessage posts into the run's thread as the agent, capped per run.
@@ -323,7 +326,7 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body postMessageBody
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0) {
+	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0) {
 		writeError(w, http.StatusBadRequest, "bad_request", "body required")
 		return
 	}
@@ -365,7 +368,7 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 	// Models write plain "@qib"; rewrite to real mention markup so it renders
 	// as a chip AND can hand the turn to that agent (chain below).
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.SendAsAgentRun(r.Context(), claims.ActorID, claims.UserID, run.ParentID, run.ParentType, text, threadRoot, claims.RunID, files...)
+	msg, err := h.messages.SendAsAgentRunBlocks(r.Context(), claims.ActorID, claims.UserID, run.ParentID, run.ParentType, text, threadRoot, claims.RunID, body.Blocks, files...)
 	if err != nil {
 		if idemKey != "" {
 			h.forgetPost(idemKey) // the post never happened; let a retry through
@@ -386,6 +389,69 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 	// post start their turn (bounded by round cap + per-thread dedup).
 	h.orch.ChainFromAgentPost(r.Context(), run, msg)
 	writeJSON(w, http.StatusOK, JSON{"messageID": msg.ID, "remainingPosts": remaining})
+}
+
+type updateMessageBody struct {
+	Body   string       `json:"body"`
+	Blocks model.Blocks `json:"blocks"`
+	// ChannelID or UserID name where the message is when it isn't in the
+	// run's own conversation: a channel ([ch:<id>]) or the DM with a person
+	// ([u:<id>]; the agent's own id for a notify_owner message).
+	ChannelID string `json:"channelID"`
+	UserID    string `json:"userID"`
+}
+
+// UpdateMessage replaces the text and layout of one of the agent's own posts
+// for this invoker, live for everyone (a status card that fills in). Spends
+// no post: it is the same message.
+// PATCH /api/v1/agent/run/messages/{id}
+func (h *AgentRunToolHandler) UpdateMessage(w http.ResponseWriter, r *http.Request) {
+	run, claims := h.liveRun(w, r)
+	if run == nil {
+		return
+	}
+	var body updateMessageBody
+	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.Blocks) == 0) {
+		writeError(w, http.StatusBadRequest, "bad_request", "body or blocks required")
+		return
+	}
+	msgID := threadRef(r.PathValue("id"))
+	parentID, parentType := run.ParentID, run.ParentType
+	switch {
+	case body.ChannelID != "":
+		parentID, parentType = trimMarker(body.ChannelID, "ch"), service.ParentChannel
+	case body.UserID != "":
+		if h.workspace == nil || h.workspace.Conversations == nil {
+			writeError(w, http.StatusNotFound, "unavailable", "DMs aren't available to this agent")
+			return
+		}
+		conv, err := h.workspace.Conversations.GetOrCreateDM(r.Context(), claims.UserID, userRef(body.UserID))
+		if err != nil {
+			writeServiceError(w, r, dmOpenFailure(err, userRef(body.UserID)))
+			return
+		}
+		parentID, parentType = conv.ID, service.ParentConversation
+	}
+	if model.WatchModePostsPrivately(run.ActionMode) && parentType != service.ParentConversation {
+		writeError(w, http.StatusForbidden, "notify_only", "this watcher can't change public messages; use notify_owner")
+		return
+	}
+	// Elsewhere than the run's own conversation, an update is a post there:
+	// gated as post_to_channel and send_dm are.
+	if parentID != run.ParentID && !gateAction(w, r, h.orch, run, "update_message", "update [m:"+msgID+"]: “"+clipLine(postPreview(body.Body, body.Blocks))+"”",
+		map[string]any{"messageID": msgID, "parentID": parentID, "body": body.Body, "blocks": body.Blocks}) {
+		return
+	}
+	if !h.replyApprovalOK(w, r, run) {
+		return
+	}
+	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
+	msg, err := h.messages.UpdateAsAgent(r.Context(), claims.ActorID, claims.UserID, parentID, parentType, msgID, text, body.Blocks)
+	if err != nil {
+		writeServiceError(w, r, toolRejection("update rejected", err, "pass the [m:<id>] your post returned, with channelID or userID when it isn't in this conversation"))
+		return
+	}
+	writeJSON(w, http.StatusOK, JSON{"messageID": msg.ID, "updated": true})
 }
 
 // GetThread returns the run's thread window in bundle format — same [m:<id>]
@@ -670,6 +736,15 @@ func gateAction(w http.ResponseWriter, r *http.Request, orch *agents.Orchestrato
 		})
 	}
 	return false
+}
+
+// postPreview is what an approval card quotes of an agent's post: its text,
+// or its blocks' text when it has none.
+func postPreview(body string, blocks model.Blocks) string {
+	if strings.TrimSpace(body) != "" || len(blocks) == 0 {
+		return body
+	}
+	return strings.Join(model.BlockTexts(blocks, nil), " ")
 }
 
 // clipLine renders agent-supplied text for an approval card: one line, at

@@ -1868,3 +1868,7 @@ func (s hrunnerCovConvStore) SetMuted(context.Context, string, string, bool) err
 func (s hrunnerCovConvStore) ConversationMuted(context.Context, string, string) (bool, error) {
 	return false, nil
 }
+
+func (f *hrunnerCovOrchMsgs) SendAsAgentRunBlocks(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ model.Blocks, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}
