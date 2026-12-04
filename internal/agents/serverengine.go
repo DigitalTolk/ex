@@ -826,24 +826,27 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"body": map[string]any{"type": "string", "description": "The message to your creator (markdown)."},
+					"body":   map[string]any{"type": "string", "description": "The message to your creator (markdown). May be empty when blocks are given."},
+					"blocks": agentBlocksSchema(false),
+					"cards":  agentCardsSchema(false),
 				},
-				"required":             []string{"body"},
 				"additionalProperties": false,
 			},
 			Call: func(ctx context.Context, input json.RawMessage) (string, bool) {
 				var in struct {
-					Body string `json:"body"`
+					Body   string                    `json:"body"`
+					Blocks model.Blocks              `json:"blocks"`
+					Cards  []model.MessageAttachment `json:"cards"`
 				}
-				if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Body) == "" {
-					return "bad input: body required", true
+				if err := json.Unmarshal(input, &in); err != nil || (strings.TrimSpace(in.Body) == "" && len(in.Blocks) == 0 && len(in.Cards) == 0) {
+					return "bad input: body, blocks or cards required", true
 				}
 				conv, err := o.ownerDM.GetOrCreateDM(ctx, run.InvokerID, run.AgentID)
 				if err != nil {
 					return "DM open failed: " + err.Error(), true
 				}
 				body := o.LinkifyMentions(ctx, run, in.Body)
-				if _, err := o.messages.SendAsAgentRun(ctx, run.AgentID, run.InvokerID, conv.ID, service.ParentConversation, body, "", run.ID); err != nil {
+				if _, err := o.messages.SendAsAgentRunLayout(ctx, run.AgentID, run.InvokerID, conv.ID, service.ParentConversation, body, "", run.ID, service.AgentLayout{Blocks: in.Blocks, Cards: in.Cards}); err != nil {
 					return "DM send failed: " + err.Error(), true
 				}
 				return "sent privately to your creator", false
@@ -857,23 +860,28 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 			Name: "post_message",
 			Description: "Post a message into the thread NOW, before your run ends — for multi-part " +
 				"answers or progress worth showing. Your FINAL text still posts automatically if " +
-				"you never call this; prefer one complete reply over many fragments.",
+				"you never call this; prefer one complete reply over many fragments. Say each thing once: to " +
+				"change, extend or finish what you posted, use update_message instead of posting it again, and " +
+				"never follow a reply with a post that repeats or summarises it.",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"body":          map[string]any{"type": "string", "description": "The message (markdown; @mentions become chips)."},
+					"body":          map[string]any{"type": "string", "description": "The message (markdown; @mentions become chips). May be empty when blocks are given."},
 					"attachmentIDs": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Files to attach: ids returned by create_file (this run's own files only)."},
+					"blocks":        agentBlocksSchema(true),
+					"cards":         agentCardsSchema(true),
 				},
-				"required":             []string{"body"},
 				"additionalProperties": false,
 			},
 			Call: func(ctx context.Context, input json.RawMessage) (string, bool) {
 				var in struct {
-					Body          string   `json:"body"`
-					AttachmentIDs []string `json:"attachmentIDs"`
+					Body          string                    `json:"body"`
+					AttachmentIDs []string                  `json:"attachmentIDs"`
+					Blocks        model.Blocks              `json:"blocks"`
+					Cards         []model.MessageAttachment `json:"cards"`
 				}
-				if err := json.Unmarshal(input, &in); err != nil || strings.TrimSpace(in.Body) == "" {
-					return "bad input: body required", true
+				if err := json.Unmarshal(input, &in); err != nil || (strings.TrimSpace(in.Body) == "" && len(in.Blocks) == 0 && len(in.Cards) == 0) {
+					return "bad input: body, blocks or cards required", true
 				}
 				files := o.runOwnedAttachments(ctx, run, in.AttachmentIDs)
 				if len(files) != len(in.AttachmentIDs) {
@@ -887,7 +895,7 @@ func (e *ServerEngine) workspaceTools(run *model.Run, progress func(string)) []b
 					return "per-run post cap reached — finish with your final answer", true
 				}
 				text := o.LinkifyMentions(ctx, run, in.Body)
-				msg, err := o.messages.SendAsAgentRun(ctx, run.AgentID, run.InvokerID, run.ParentID, run.ParentType, text, o.replyThreadRoot(run), run.ID, files...)
+				msg, err := o.messages.SendAsAgentRunLayout(ctx, run.AgentID, run.InvokerID, run.ParentID, run.ParentType, text, o.replyThreadRoot(run), run.ID, service.AgentLayout{Blocks: in.Blocks, Cards: in.Cards}, files...)
 				if err != nil {
 					return "post rejected: " + err.Error(), true
 				}

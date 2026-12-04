@@ -1781,3 +1781,7 @@ func TestOrchestrator_FailRunGatedWatcherStaysPrivate(t *testing.T) {
 		t.Fatalf("gated watcher posted publicly on failure: %q", got)
 	}
 }
+
+func (f *fakeOrchMessages) SendAsAgentRunLayout(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ service.AgentLayout, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}

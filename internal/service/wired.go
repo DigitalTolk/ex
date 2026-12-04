@@ -68,6 +68,7 @@ func (s *MessageService) Wired() error {
 		wiring.Dep{Name: "channel reader", Set: s.channels != nil},
 		wiring.Dep{Name: "mention resolver", Set: s.mentions != nil},
 		wiring.Dep{Name: "agent dispatcher", Set: s.agentDispatcher != nil},
+		wiring.Dep{Name: "agent layout checker", Set: s.agentLayout != nil},
 		wiring.Dep{Name: "run log purger", Set: s.runLogPurger != nil},
 		wiring.Dep{Name: "run skill resolver", Set: s.skillBadges != nil},
 		wiring.Dep{Name: "deactivated accounts", Set: s.deactivated != nil},
