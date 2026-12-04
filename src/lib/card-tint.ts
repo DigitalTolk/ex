@@ -55,6 +55,19 @@ const HUE: Record<RichColor, string> = {
   red: '[--card-hue:var(--card-mark-red)]',
 };
 
+// The hue as a text colour, for block text in a palette colour (badges,
+// stat values, chips, date tiles, the verdict column).
+export const HUE_TEXT: Record<RichColor, string> = {
+  gray: 'text-rt-gray',
+  brown: 'text-rt-brown',
+  orange: 'text-rt-orange',
+  yellow: 'text-rt-yellow',
+  green: 'text-rt-green',
+  blue: 'text-rt-blue',
+  purple: 'text-rt-purple',
+  red: 'text-rt-red',
+};
+
 // The card every chat card starts from: the page's surface in a 2px border,
 // the width of a coloured card's outline. Task, artifact, file and notice
 // cards use it too, so every card in the chat reads as one family.

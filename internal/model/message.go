@@ -165,10 +165,29 @@ type MessageAttachment struct {
 	Icon string `json:"icon,omitempty" dynamodbav:"icon,omitempty"`
 	// Blocks inside a card sit on the card's tint.
 	Blocks Blocks `json:"blocks,omitempty" dynamodbav:"blocks,omitempty"`
+	// Rich webhooks only. TitleMeta is a short summary at the right of the
+	// title ("2 of 2 · 3 min"); Badge a coloured label there ("PASSED");
+	// HeaderStyle "band" draws the title on a strip tinted in the card's
+	// colour; Verdict puts the outcome in a column of that colour on the
+	// card's left.
+	TitleMeta   string       `json:"title_meta,omitempty" dynamodbav:"titleMeta,omitempty"`
+	Badge       *BlockBadge  `json:"badge,omitempty" dynamodbav:"badge,omitempty"`
+	HeaderStyle string       `json:"header_style,omitempty" dynamodbav:"headerStyle,omitempty"`
+	Verdict     *CardVerdict `json:"verdict,omitempty" dynamodbav:"verdict,omitempty"`
 	// Rich marks a card posted by a rich webhook, drawn tinted. Set by the
 	// server, never read from a payload: a classic card keeps the side bar
 	// it always had.
 	Rich bool `json:"rich,omitempty" dynamodbav:"rich,omitempty"`
+}
+
+// CardHeaderBand is the HeaderStyle that tints the title strip.
+const CardHeaderBand = "band"
+
+// CardVerdict is a card's outcome column: a short label ("PASSED") over a
+// value ("2/2"), in the card's colour with its status icon.
+type CardVerdict struct {
+	Label string `json:"label,omitempty" dynamodbav:"label,omitempty"`
+	Value string `json:"value,omitempty" dynamodbav:"value,omitempty"`
 }
 
 type MessageAttachmentField struct {

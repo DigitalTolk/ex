@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, ExternalLink, Loader2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { renderMarkdown } from '@/lib/markdown';
@@ -15,7 +15,27 @@ import { BlockPicker } from './BlockPickers';
 import { noteReceipt, useActionReceipts } from '@/stores/action-receipts';
 import { Callout, RichText, Spans, TableBlock } from './RichText';
 import { Chart } from './Chart';
+import {
+  AgendaBlock,
+  BarsBlock,
+  ChangesBlock,
+  ChecklistBlock,
+  DetailsBlock,
+  EventBlock,
+  FactsBlock,
+  LineItemsBlock,
+  LinksBlock,
+  ListBlock,
+  PeopleBlock,
+  ProgressBlock,
+  RecordBlock,
+  ReviewBlock,
+  StatsBlock,
+  StepsBlock,
+  TimelineBlock,
+} from './StatusBlocks';
 import { useMentionRenderOpts } from '@/components/chat/mention-render-opts';
+import { useTagOpen } from '@/context/TagSearchContext';
 
 type NameLookup = NonNullable<BlockScopeValue['userMap']>;
 
@@ -216,7 +236,15 @@ function BlockView({ block }: { block: Block }) {
         </div>
       );
     case 'divider':
-      return <hr className="border-border" />;
+      if (!block.text) return <hr className="border-border" />;
+      // A labelled divider opens a part of the card.
+      return (
+        <div role="separator" aria-label={block.text.text} className="flex items-center gap-3 text-xs font-medium text-muted-foreground">
+          <span className="h-px flex-1 bg-border" />
+          <span className="max-w-[70%] truncate">{block.text.text}</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+      );
     case 'image':
       return <ImageBlock block={block} />;
     case 'rich_text':
@@ -234,6 +262,43 @@ function BlockView({ block }: { block: Block }) {
     case 'column':
       // Only ever inside columns, which draws its own.
       return null;
+    case 'facts':
+      return <FactsBlock block={block} />;
+    case 'progress':
+      return <ProgressBlock block={block} />;
+    case 'stats':
+      return <StatsBlock block={block} />;
+    case 'details':
+      return <DetailsBlock block={block} />;
+    case 'checklist':
+      return <ChecklistBlock block={block} />;
+    case 'steps':
+      return <StepsBlock block={block} />;
+    case 'timeline':
+      return <TimelineBlock block={block} />;
+    case 'people':
+      return <PeopleBlock block={block} />;
+    case 'links':
+      return <LinksBlock block={block} />;
+    case 'event':
+      return <EventBlock block={block} />;
+    case 'record':
+      return <RecordBlock block={block} />;
+    case 'review':
+    case 'quote':
+      return <ReviewBlock block={block} />;
+    case 'list':
+      return <ListBlock block={block} />;
+    case 'tabs':
+      return <TabsBlock block={block} />;
+    case 'changes':
+      return <ChangesBlock block={block} />;
+    case 'line_items':
+      return <LineItemsBlock block={block} />;
+    case 'bars':
+      return <BarsBlock block={block} />;
+    case 'agenda':
+      return <AgendaBlock block={block} />;
   }
 }
 
@@ -288,6 +353,61 @@ function ToggleBlock({ block }: { block: Extract<Block, { type: 'toggle' }> }) {
   );
 }
 
+// TabsBlock shows one pane at a time. Only the open pane is drawn, so the
+// others cost nothing until chosen. Keyboard: the arrow keys, Home and End
+// move between tabs (WAI-ARIA tabs pattern, selection follows focus).
+function TabsBlock({ block }: { block: Extract<Block, { type: 'tabs' }> }) {
+  const [active, setActive] = useState(0);
+  const base = useId();
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const last = block.tabs.length - 1;
+  const select = (index: number) => {
+    setActive(index);
+    tabRefs.current[index]?.focus();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = { ArrowRight: index === last ? 0 : index + 1, ArrowLeft: index === 0 ? last : index - 1, Home: 0, End: last }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    select(next);
+  };
+  const current = block.tabs[Math.min(active, last)];
+  return (
+    <div data-testid="block-tabs" className="min-w-0">
+      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-border">
+        {block.tabs.map((tab, index) => {
+          const selected = index === active;
+          return (
+            <button
+              key={index}
+              ref={(el) => {
+                tabRefs.current[index] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${base}-tab-${index}`}
+              aria-selected={selected}
+              aria-controls={`${base}-panel`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActive(index)}
+              onKeyDown={(e) => onKeyDown(e, index)}
+              className={cn(
+                '-mb-px rounded-t-md border-b-2 px-2.5 py-1.5 text-sm whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                selected ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${active}`} tabIndex={0} className="pt-2.5 focus-visible:outline-none">
+        <BlockList blocks={current.blocks} />
+      </div>
+    </div>
+  );
+}
+
 // RowItem is one element of an actions row or a section's accessory: a
 // button, or a picker.
 function RowItem({ blockID, element }: { blockID: string; element: RowElement }) {
@@ -337,7 +457,10 @@ function ImageBlock({ block }: { block: Extract<Block, { type: 'image' }> }) {
 function useBlockMarkdown(source: string, markdown: boolean): ReactNode {
   const scope = useBlockScope();
   const mentions = useMentionRenderOpts(scope?.currentUserId, scope?.idPrefix ?? '');
-  const opts = scope ? mentions : undefined;
+  // A #tag in block text opens its search, as in a message body.
+  const { openTag } = useTagOpen();
+  const inMessage = scope !== null && scope !== undefined;
+  const opts = useMemo(() => (inMessage ? { ...mentions, onTagClick: openTag } : undefined), [inMessage, mentions, openTag]);
   return useMemo(() => (markdown ? renderMarkdown(source, opts) : null), [source, markdown, opts]);
 }
 
@@ -358,7 +481,7 @@ const ContextText = memo(function ContextText({ element }: { element: TextElemen
 });
 
 const variantFor = (style: ButtonElement['style']) =>
-  style === 'primary' ? 'default' : style === 'danger' ? 'destructive' : 'outline';
+  style === 'primary' ? 'default' : style === 'danger' ? 'destructive' : style === 'link' ? 'link' : 'outline';
 
 function BlockButton({ blockID, button }: { blockID: string; button: ButtonElement }) {
   const scope = useBlockScope();

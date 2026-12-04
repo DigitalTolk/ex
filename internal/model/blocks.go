@@ -43,7 +43,184 @@ const (
 	// BlockChart is a bar, line or donut chart ex draws from the app's
 	// numbers — no image, nothing fetched.
 	BlockChart = "chart"
+	// BlockFacts is a line of short facts, each with an icon from ex's set
+	// (where, how long, on what, by whom); Variant "chips" draws each as a
+	// rounded chip.
+	BlockFacts = "facts"
+	// BlockProgress is a bar split into coloured parts that add up to a
+	// whole (passed, retried, failed), with a legend and a caption.
+	BlockProgress = "progress"
+	// BlockStats is 1 to 6 number tiles: a label, a value with an optional
+	// suffix, and an optional trend badge or icon row.
+	BlockStats = "stats"
+	// BlockDetails is a list of label and value rows, labels on the left.
+	BlockDetails = "details"
+	// BlockChecklist is a list of items, each with a status mark (pass, fail,
+	// warn, skip, pending, running), an optional time on the right and an
+	// optional detail line under it.
+	BlockChecklist = "checklist"
+	// BlockSteps is a pipeline: 2 to 8 stages in a row (stacked when
+	// narrow), each with a status mark, a label and an optional time.
+	BlockSteps = "steps"
+	// BlockTimeline is events in time order: each a time (shown in the
+	// reader's zone), a coloured dot and its text.
+	BlockTimeline = "timeline"
+	// BlockPeople is people with their pictures: a list with a role beside
+	// each name, or Variant "stack", overlapping pictures with a label.
+	BlockPeople = "people"
+	// BlockList is general rows: each may lead with an icon, a person's
+	// picture or a status mark, has a title and a quiet second line, may end
+	// with a value, and may link somewhere. Variant "plain" drops the
+	// dividers; Footer rows (label and value) close it, the last one bold.
+	// Links, line items, files, tasks and contacts are all lists.
+	BlockList = "list"
+	// BlockRecord heads one thing (a lead, a ticket, an event): a tile with
+	// its initial, an emoji or, given Start, the date; a title, a subtitle
+	// (or the time range, given Start), a badge and label and value rows.
+	BlockRecord = "record"
+	// BlockQuote is words someone said, set apart: rich text, an optional
+	// attribution (a person or a name, with a role) and an optional 1 to 5
+	// star rating.
+	BlockQuote = "quote"
+	// BlockBars is a ranked list drawn as horizontal bars: each a label, a
+	// count and a bar sized against the largest.
+	BlockBars = "bars"
+	// Ready-made layouts for common cases, built on the general blocks'
+	// checks: links (rows with an icon tile, a title and where it goes),
+	// line_items (lines with a note and an amount, then totals), agenda
+	// (a schedule grouped by day), event (a date tile, a title, the time
+	// range and facts) and review (a quote with stars).
+	// BlockTabs is 2 to 5 labelled panes, one shown at a time (Summary,
+	// Details, Logs); each holds the blocks a column may hold.
+	BlockTabs = "tabs"
+	// BlockChanges is what changed: rows of a label with its value before
+	// and after (a value only before was removed, only after was added).
+	BlockChanges = "changes"
+	BlockLinks   = "links"
+	BlockLineItems = "line_items"
+	BlockAgenda    = "agenda"
+	BlockEvent     = "event"
+	BlockReview    = "review"
 )
+
+// List variants.
+const (
+	ListDivided = "divided"
+	ListPlain   = "plain"
+)
+
+// Timeline variants: events (a time each, one line) or a schedule (start
+// and end, grouped by day).
+const (
+	TimelineEvents   = "events"
+	TimelineSchedule = "schedule"
+)
+
+// Details variants: one label and value per row, or a grid of two pairs
+// per row.
+const (
+	DetailsRows = "rows"
+	DetailsGrid = "grid"
+)
+
+// People variants.
+const (
+	PeopleList  = "list"
+	PeopleStack = "stack"
+)
+
+// Facts variants.
+const (
+	FactsInline = "inline"
+	FactsChips  = "chips"
+)
+
+// Checklist statuses.
+const (
+	CheckPass    = "pass"
+	CheckFail    = "fail"
+	CheckWarn    = "warn"
+	CheckSkip    = "skip"
+	CheckPending = "pending"
+	CheckRunning = "running"
+)
+
+// IsCheckStatus reports whether s names a checklist status.
+func IsCheckStatus(s string) bool {
+	switch s {
+	case CheckPass, CheckFail, CheckWarn, CheckSkip, CheckPending, CheckRunning:
+		return true
+	}
+	return false
+}
+
+// BlockBadge is a small coloured label: a card's PASSED, a stat's trend.
+type BlockBadge struct {
+	Text  string `json:"text" dynamodbav:"text"`
+	Color string `json:"color,omitempty" dynamodbav:"color,omitempty"`
+}
+
+// BlockItem is one entry of a facts, progress, stats, details or checklist
+// block; each kind reads its own fields:
+//   - facts: Icon, and Text or Spans; Color tints a chip.
+//   - progress: Count, Color and Label (the legend).
+//   - stats: Label, Value, Suffix, Color (the value's), and Badge or Icons.
+//   - details: Label, Icon, and Text or Spans (the value).
+//   - checklist: Status, Text or Spans, Meta (right, e.g. "41s") and Detail
+//     (a monospace line under the item).
+//   - steps: Status, Label and Meta.
+//   - timeline: Timestamp (Unix seconds), End (a schedule's), Color, Text
+//     or Spans, Label (a schedule's second line) and Detail (a quiet line).
+//   - people: User (an ID or email in; the ID out) with Name (the display
+//     name ex resolved), and Label (their role).
+//   - list: one lead (Icon with Color for its tile, User for a picture, or
+//     Status for a mark), Text or Spans (the title; Text only with a URL),
+//     Label (the second line), Value (at the end) and URL.
+//   - record: Label and Text or Spans, as details.
+//   - quote's author: User, or Text for someone outside ex, and Label.
+//   - footer rows (list): Label and Value.
+//   - bars: Text (the label), Count, Value (how to show the count, else the
+//     number) and Color.
+//
+// On the way in, Text is a plain shorthand for a single text span; ex stores
+// Spans.
+type BlockItem struct {
+	Icon   string      `json:"icon,omitempty"`
+	Icons  []string    `json:"icons,omitempty"`
+	Label  string      `json:"label,omitempty"`
+	Text   string      `json:"text,omitempty"`
+	Spans  []RichSpan  `json:"spans,omitempty"`
+	Value  string      `json:"value,omitempty"`
+	Suffix string      `json:"suffix,omitempty"`
+	Count  float64     `json:"count,omitempty"`
+	Color  string      `json:"color,omitempty"`
+	Badge  *BlockBadge `json:"badge,omitempty"`
+	Status string      `json:"status,omitempty"`
+	Meta   string      `json:"meta,omitempty"`
+	Detail string      `json:"detail,omitempty"`
+	// Timestamp is a timeline event's time, Unix seconds.
+	Timestamp int64  `json:"timestamp,omitempty"`
+	User      string `json:"user,omitempty"`
+	Name      string `json:"name,omitempty"`
+	URL       string `json:"url,omitempty"`
+	// End is a schedule slot's end, Unix seconds.
+	End int64 `json:"end,omitempty"`
+	// From and To are a changes row's values before and after.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Copy gives a list or details row a button that copies its value.
+	Copy bool `json:"copy,omitempty"`
+	// Spark is a stats tile's trend line (2 to 30 values); Progress its goal
+	// bar, 0 to 1 (nil for none: 0 is a goal not yet started).
+	Spark    []float64 `json:"spark,omitempty"`
+	Progress *float64  `json:"progress,omitempty"`
+}
+
+// BlockTab is one pane of a tabs block.
+type BlockTab struct {
+	Label  string `json:"label"`
+	Blocks Blocks `json:"blocks,omitempty"`
+}
 
 // Chart kinds.
 const (
@@ -74,7 +251,10 @@ func IsColumnChild(t string) bool {
 // which images ex fetches stay in the message's top level.
 func IsToggleChild(t string) bool {
 	switch t {
-	case BlockRichText, BlockTable, BlockDivider, BlockSection, BlockContext:
+	case BlockRichText, BlockTable, BlockDivider, BlockSection, BlockContext,
+		BlockFacts, BlockProgress, BlockStats, BlockDetails, BlockChecklist,
+		BlockSteps, BlockTimeline, BlockPeople, BlockList, BlockRecord, BlockQuote, BlockBars,
+		BlockLinks, BlockLineItems, BlockAgenda, BlockEvent, BlockReview, BlockChanges:
 		return true
 	}
 	return false
@@ -173,7 +353,7 @@ type RichItem struct {
 //     (the person's display name, the channel's slug) for drawing.
 //   - emoji: Name, like "rocket".
 //   - date: Timestamp (Unix seconds) shown in each reader's own time zone
-//     through Format's {date_short}, {date}, {date_long} and {time}, with
+//     through Format's {date_short}, {date}, {date_long}, {time} and {relative}, with
 //     Fallback for places that can't.
 //   - pill: Text in a small coloured label (Color).
 type RichSpan struct {
@@ -266,10 +446,11 @@ type SelectOption struct {
 	URL         string      `json:"url,omitempty"`
 }
 
-// Button styles.
+// Button styles. ButtonLink draws a link button as plain link text.
 const (
 	ButtonPrimary = "primary"
 	ButtonDanger  = "danger"
+	ButtonLink    = "link"
 )
 
 // Built-in actions: buttons ex handles itself, with no app server.
@@ -505,6 +686,29 @@ type Block struct {
 	Labels []string      `json:"labels,omitempty"`
 	Series []ChartSeries `json:"series,omitempty"`
 	Unit   string        `json:"unit,omitempty"`
+	// Facts, progress, stats, details and checklist entries (BlockItem);
+	// Variant picks the facts style; Total is a progress bar's whole when
+	// its parts don't fill it.
+	Items   []BlockItem `json:"items,omitempty"`
+	Variant string      `json:"variant,omitempty"`
+	Total   float64     `json:"total,omitempty"`
+	// Start and End date a record, Unix seconds (End optional).
+	Start int64 `json:"start,omitempty"`
+	End   int64 `json:"end,omitempty"`
+	// Subtitle and Badge head a record; Rating (1 to 5, 0 for none) and
+	// Author belong to a quote; Footer rows close a list.
+	Subtitle string      `json:"subtitle,omitempty"`
+	Badge    *BlockBadge `json:"badge,omitempty"`
+	Rating   int         `json:"rating,omitempty"`
+	Author   *BlockItem  `json:"author,omitempty"`
+	Footer   []BlockItem `json:"footer,omitempty"`
+	// Totals close a line_items block (a list's footer, by its own name).
+	Totals []BlockItem `json:"totals,omitempty"`
+	// Tabs are a tabs block's panes.
+	Tabs []BlockTab `json:"tabs,omitempty"`
+	// CollapseAfter shows a list, checklist, timeline or details block's
+	// first rows and folds the rest behind "Show more" (0: show all).
+	CollapseAfter int `json:"collapse_after,omitempty"`
 }
 
 // Blocks is a message's (or an attachment's) layout. DynamoDB stores it as
@@ -574,9 +778,40 @@ func BlockTexts(blocks Blocks, attachments []MessageAttachment) []string {
 				out = append(out, RichSpansPlain(b.Summary))
 			}
 			collect(b.Blocks)
+			for _, t := range b.Tabs {
+				out = append(out, t.Label)
+				collect(t.Blocks)
+			}
 			for _, s := range b.Series {
 				if s.Name != "" {
 					out = append(out, s.Name)
+				}
+			}
+			if b.Subtitle != "" {
+				out = append(out, b.Subtitle)
+			}
+			if b.Badge != nil {
+				out = append(out, b.Badge.Text)
+			}
+			if b.Author != nil {
+				out = append(out, strings.TrimSpace(b.Author.Name+" "+b.Author.Text+" "+b.Author.Label))
+			}
+			for _, t := range append(append([]BlockItem{}, b.Footer...), b.Totals...) {
+				out = append(out, strings.TrimSpace(t.Label+" "+t.Value))
+			}
+			for _, it := range b.Items {
+				parts := []string{it.Name, it.Text, it.Label, RichSpansPlain(it.Spans), it.Value, it.Suffix, it.Meta, it.From, it.To}
+				if it.Badge != nil {
+					parts = append(parts, it.Badge.Text)
+				}
+				var kept []string
+				for _, p := range parts {
+					if strings.TrimSpace(p) != "" {
+						kept = append(kept, p)
+					}
+				}
+				if len(kept) > 0 {
+					out = append(out, strings.Join(kept, " "))
 				}
 			}
 			for _, row := range b.Rows {

@@ -38,9 +38,10 @@ var (
 	dateFormatToken        = regexp.MustCompile(`\{([a-z_]+)\}`)
 )
 
-// richDateTokens are the parts a date span's format may hold (Slack's names;
-// the client draws each in the reader's own time zone).
-var richDateTokens = map[string]bool{"date_short": true, "date": true, "date_long": true, "time": true}
+// richDateTokens are the parts a date span's format may hold (Slack's names,
+// plus relative: "in 3 days", "2 hours ago"; the client draws each in the
+// reader's own time zone and language).
+var richDateTokens = map[string]bool{"date_short": true, "date": true, "date_long": true, "time": true, "relative": true}
 
 // richBudget counts one rich_text block's text and list items.
 type richBudget struct{ chars, items int }
@@ -263,7 +264,7 @@ func richDate(at string, in model.RichSpan, budget *richBudget) (model.RichSpan,
 	}
 	for _, m := range dateFormatToken.FindAllStringSubmatch(format, -1) {
 		if !richDateTokens[m[1]] {
-			return model.RichSpan{}, false, invalidBlocks("%s: a date's format may use {date_short}, {date}, {date_long} and {time}", at)
+			return model.RichSpan{}, false, invalidBlocks("%s: a date's format may use {date_short}, {date}, {date_long}, {time} and {relative}", at)
 		}
 	}
 	if utf8.RuneCountInString(in.Fallback) > maxRichDateFallback {
