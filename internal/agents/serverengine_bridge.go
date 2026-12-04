@@ -132,10 +132,11 @@ func strList(desc string) map[string]any {
 }
 func num(desc string) map[string]any { return map[string]any{"type": "number", "description": desc} }
 
-// bridgeBlocks is a tool call's blocks: the array, or the same array sent as
-// a JSON string (models often quote nested JSON); nil when there are none.
-func bridgeBlocks(v map[string]any) any {
-	switch b := v["blocks"].(type) {
+// bridgeArray is a tool call's array argument (blocks, cards): the array,
+// or the same array sent as a JSON string (models often quote nested JSON);
+// nil when there is none.
+func bridgeArray(v map[string]any, key string) any {
+	switch b := v[key].(type) {
 	case []any:
 		if len(b) > 0 {
 			return b
@@ -147,6 +148,11 @@ func bridgeBlocks(v map[string]any) any {
 		}
 	}
 	return nil
+}
+
+// bridgeHasLayout reports a tool call that carries blocks or cards.
+func bridgeHasLayout(v map[string]any) bool {
+	return bridgeArray(v, "blocks") != nil || bridgeArray(v, "cards") != nil
 }
 
 // bridgeTools is the transcription of the runner's portable workspace tools.
@@ -304,14 +310,14 @@ func bridgeTools(api *runAPI) []bedrock.Tool {
 		{
 			Name:        "post_to_channel",
 			Description: "Post a message to another channel (counts against your post cap; watch modes that bar public posts bar this too).",
-			Schema:      obj(in{"channelID": str("Channel id."), "body": str("Message body (markdown). May be empty when blocks are given."), "thread_root": str("Optional [m:<id>] to reply into a thread."), "attachmentIDs": strList("Files to attach: ids from create_file (this run's own files only)."), "blocks": agentBlocksSchema(false)}, "channelID"),
+			Schema:      obj(in{"channelID": str("Channel id."), "body": str("Message body (markdown). May be empty when blocks are given."), "thread_root": str("Optional [m:<id>] to reply into a thread."), "attachmentIDs": strList("Files to attach: ids from create_file (this run's own files only)."), "blocks": agentBlocksSchema(false), "cards": agentCardsSchema(false)}, "channelID"),
 			Call: func(ctx context.Context, raw json.RawMessage) (string, bool) {
 				v := parse(raw)
 				id, body := s(v, "channelID"), s(v, "body")
-				if id == "" || (body == "" && bridgeBlocks(v) == nil) {
+				if id == "" || (body == "" && !bridgeHasLayout(v)) {
 					return "post_to_channel requires channelID and body", true
 				}
-				payload := in{"body": body, "attachmentIDs": v["attachmentIDs"], "blocks": bridgeBlocks(v)}
+				payload := in{"body": body, "attachmentIDs": v["attachmentIDs"], "blocks": bridgeArray(v, "blocks"), "cards": bridgeArray(v, "cards")}
 				if tr := s(v, "thread_root"); tr != "" {
 					payload["thread_root"] = tr
 				}
@@ -390,14 +396,14 @@ func bridgeTools(api *runAPI) []bedrock.Tool {
 			Description: "Send a direct message as the agent, on your invoker's behalf (counts against the post cap). " +
 				"userID must be a real id — call list_users first and pass the id it returns; a name, an @mention or " +
 				"a guessed id fails. DMing people beyond what was asked: request_approval first.",
-			Schema: obj(in{"userID": str("Recipient user id."), "body": str("Message body. May be empty when blocks are given."), "attachmentIDs": strList("Files to attach: ids from create_file (this run's own files only)."), "blocks": agentBlocksSchema(false)}, "userID"),
+			Schema: obj(in{"userID": str("Recipient user id."), "body": str("Message body. May be empty when blocks are given."), "attachmentIDs": strList("Files to attach: ids from create_file (this run's own files only)."), "blocks": agentBlocksSchema(false), "cards": agentCardsSchema(false)}, "userID"),
 			Call: func(ctx context.Context, raw json.RawMessage) (string, bool) {
 				v := parse(raw)
 				uid, body := s(v, "userID"), s(v, "body")
-				if uid == "" || (body == "" && bridgeBlocks(v) == nil) {
+				if uid == "" || (body == "" && !bridgeHasLayout(v)) {
 					return "send_dm requires userID and body", true
 				}
-				status, data := api.call(ctx, "POST", "/api/v1/agent/run/dm", in{"userID": uid, "body": body, "attachmentIDs": v["attachmentIDs"], "blocks": bridgeBlocks(v)})
+				status, data := api.call(ctx, "POST", "/api/v1/agent/run/dm", in{"userID": uid, "body": body, "attachmentIDs": v["attachmentIDs"], "blocks": bridgeArray(v, "blocks"), "cards": bridgeArray(v, "cards")})
 				if status < 200 || status >= 300 {
 					return describeRunFailure(status, data), true
 				}
@@ -407,20 +413,20 @@ func bridgeTools(api *runAPI) []bedrock.Tool {
 		{
 			Name:        "update_message",
 			Description: UpdateMessageDoc,
-			Schema: obj(in{"messageID": str("The [m:<id>] your post returned."), "body": str("The new text (markdown). May be empty when blocks are given."), "blocks": agentBlocksSchema(false),
+			Schema: obj(in{"messageID": str("The [m:<id>] your post returned."), "body": str("The new text (markdown). May be empty when blocks are given."), "blocks": agentBlocksSchema(false), "cards": agentCardsSchema(false),
 				"channelID": str("Only when the message is in another channel (post_to_channel)."), "userID": str("Only when the message is in a DM: the person's id (send_dm), or your own id for a notify_owner message.")}, "messageID"),
 			Call: func(ctx context.Context, raw json.RawMessage) (string, bool) {
 				v := parse(raw)
 				msgID := strings.TrimPrefix(strings.Trim(s(v, "messageID"), "[]"), "m:")
-				if msgID == "" || (s(v, "body") == "" && bridgeBlocks(v) == nil) {
-					return "update_message requires messageID and a body or blocks", true
+				if msgID == "" || (s(v, "body") == "" && !bridgeHasLayout(v)) {
+					return "update_message requires messageID and a body, blocks or cards", true
 				}
-				payload := in{"body": s(v, "body"), "blocks": bridgeBlocks(v), "channelID": s(v, "channelID"), "userID": s(v, "userID")}
+				payload := in{"body": s(v, "body"), "blocks": bridgeArray(v, "blocks"), "cards": bridgeArray(v, "cards"), "channelID": s(v, "channelID"), "userID": s(v, "userID")}
 				status, data := api.call(ctx, "PATCH", "/api/v1/agent/run/messages/"+url.PathEscape(msgID), payload)
 				if status < 200 || status >= 300 {
 					return describeRunFailure(status, data), true
 				}
-				return "updated (messageID=" + msgID + ")", false
+				return "updated (messageID=" + msgID + "). It stays your reply and its report: finish in it; no follow-up post that repeats or summarises it.", false
 			},
 		},
 		{

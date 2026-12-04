@@ -115,8 +115,9 @@ type MessageService struct {
 	// agentDispatcher starts agent runs for @mentioned agent users. Optional
 	// seam (SetAgentDispatcher) — nil means agent mentions are inert.
 	agentDispatcher AgentDispatcher
-	// agentBlocks checks the layout an agent posts (the rich webhooks' rules).
-	agentBlocks AgentBlockChecker
+	// agentLayout checks the blocks and cards an agent posts (the rich
+	// webhooks' rules).
+	agentLayout AgentLayoutChecker
 	// runLogPurger deletes agent-run activity logs when their chat is deleted.
 	// Optional seam (SetRunLogPurger) — nil leaves run logs untouched.
 	runLogPurger RunLogPurger
@@ -800,7 +801,7 @@ func (s *MessageService) SendAsAgent(ctx context.Context, agentID, invokerID, pa
 // SendAsAgentRun is SendAsAgent carrying the producing run's ID, so the
 // message links back to its run drawer ("Show activity").
 func (s *MessageService) SendAsAgentRun(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, attachmentIDs ...string) (*model.Message, error) {
-	return s.sendRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, false, runID, nil, attachmentIDs...)
+	return s.sendRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, false, runID, AgentLayout{}, attachmentIDs...)
 }
 
 // SendNoIndex is Send for machine-posted ephemera (e.g. the /mstmeetings join
@@ -816,12 +817,12 @@ func (s *MessageService) SendNoIndex(ctx context.Context, userID, parentID, pare
 // only on the agent path (SendAsAgent) — everywhere else both are the
 // sending user.
 func (s *MessageService) send(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, noIndex bool, attachmentIDs ...string) (*model.Message, error) {
-	return s.sendRun(ctx, authorID, accessorID, parentID, parentType, body, parentMessageID, noIndex, "", nil, attachmentIDs...)
+	return s.sendRun(ctx, authorID, accessorID, parentID, parentType, body, parentMessageID, noIndex, "", AgentLayout{}, attachmentIDs...)
 }
 
 // sendRun is send plus the producing agent run's ID and the agent's
-// already-normalized layout (agent path only).
-func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, noIndex bool, runID string, blocks model.Blocks, attachmentIDs ...string) (*model.Message, error) {
+// already-normalized blocks and cards (agent path only).
+func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, noIndex bool, runID string, layout AgentLayout, attachmentIDs ...string) (*model.Message, error) {
 	userID := authorID
 	// For conversations the access check already loads the conversation row —
 	// keep it so the activity block below doesn't re-read the same entity.
@@ -878,16 +879,17 @@ func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, pare
 
 	now := time.Now()
 	msg := &model.Message{
-		ID:              store.NewID(),
-		ParentID:        parentID,
-		AuthorID:        userID,
-		Body:            body,
-		ParentMessageID: parentMessageID,
-		AttachmentIDs:   attachmentIDs,
-		NoIndex:         noIndex,
-		ClientNonce:     clientNonce(ctx),
-		Blocks:          blocks,
-		CreatedAt:       now,
+		ID:                 store.NewID(),
+		ParentID:           parentID,
+		AuthorID:           userID,
+		Body:               body,
+		ParentMessageID:    parentMessageID,
+		AttachmentIDs:      attachmentIDs,
+		NoIndex:            noIndex,
+		ClientNonce:        clientNonce(ctx),
+		Blocks:             layout.Blocks,
+		MessageAttachments: layout.Cards,
+		CreatedAt:          now,
 	}
 	// Agent path (SendAsAgent): record whose invocation this post serves.
 	// Agents are shared — "gg" alone is ambiguous; "bob's gg" is not.

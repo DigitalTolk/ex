@@ -240,9 +240,10 @@ type postChannelBody struct {
 	Body string `json:"body"`
 	// ThreadRoot replies inside a specific thread (a message ID) instead of at
 	// the top level — e.g. answering a question that was asked in a thread.
-	ThreadRoot    string       `json:"thread_root"`
-	AttachmentIDs []string     `json:"attachmentIDs"`
-	Blocks        model.Blocks `json:"blocks"`
+	ThreadRoot    string                    `json:"thread_root"`
+	AttachmentIDs []string                  `json:"attachmentIDs"`
+	Blocks        model.Blocks              `json:"blocks"`
+	Cards         []model.MessageAttachment `json:"cards"`
 }
 
 // PostToChannel posts as the agent into ANOTHER channel the invoker is in.
@@ -254,7 +255,10 @@ func (h *AgentRunToolHandler) PostToChannel(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body postChannelBody
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0) {
+	if !readAgentPost(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0 && len(body.Cards) == 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "body required")
 		return
 	}
@@ -271,15 +275,15 @@ func (h *AgentRunToolHandler) PostToChannel(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	channelID := r.PathValue("id")
-	if !gateAction(w, r, h.orch, run, "post_to_channel", "post in [ch:"+channelID+"]: “"+clipLine(postPreview(body.Body, body.Blocks))+"”",
-		map[string]any{"channelID": channelID, "threadRoot": body.ThreadRoot, "body": body.Body, "attachmentIDs": files, "blocks": body.Blocks}) {
+	if !gateAction(w, r, h.orch, run, "post_to_channel", "post in [ch:"+channelID+"]: “"+clipLine(postPreview(body.Body, service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards}))+"”",
+		map[string]any{"channelID": channelID, "threadRoot": body.ThreadRoot, "body": body.Body, "attachmentIDs": files, "blocks": body.Blocks, "cards": body.Cards}) {
 		return
 	}
 	if !h.replyApprovalOK(w, r, run) {
 		return
 	}
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.SendAsAgentRunBlocks(r.Context(), claims.ActorID, claims.UserID, channelID, service.ParentChannel, text, body.ThreadRoot, claims.RunID, body.Blocks, files...)
+	msg, err := h.messages.SendAsAgentRunLayout(r.Context(), claims.ActorID, claims.UserID, channelID, service.ParentChannel, text, body.ThreadRoot, claims.RunID, service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards}, files...)
 	if err != nil {
 		writeServiceError(w, r, toolRejection("post rejected", err, "is the invoker a member of that channel?"))
 		return
@@ -411,10 +415,11 @@ func (h *AgentRunToolHandler) ListUsers(w http.ResponseWriter, r *http.Request) 
 }
 
 type sendDMBody struct {
-	UserID        string       `json:"userID"`
-	Body          string       `json:"body"`
-	AttachmentIDs []string     `json:"attachmentIDs"`
-	Blocks        model.Blocks `json:"blocks"`
+	UserID        string                    `json:"userID"`
+	Body          string                    `json:"body"`
+	AttachmentIDs []string                  `json:"attachmentIDs"`
+	Blocks        model.Blocks              `json:"blocks"`
+	Cards         []model.MessageAttachment `json:"cards"`
 }
 
 // SendDM opens (or reuses) the DM between the INVOKER and the target, and
@@ -426,7 +431,10 @@ func (h *AgentRunToolHandler) SendDM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body sendDMBody
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || body.UserID == "" || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0) {
+	if !readAgentPost(w, r, &body) {
+		return
+	}
+	if body.UserID == "" || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0 && len(body.Cards) == 0) {
 		writeError(w, http.StatusBadRequest, "bad_request", "userID and body required")
 		return
 	}
@@ -445,8 +453,8 @@ func (h *AgentRunToolHandler) SendDM(w http.ResponseWriter, r *http.Request) {
 	target := userRef(body.UserID)
 	// A DM is a message to someone, from the invoker's account: a run acting
 	// on someone else's words may message only the invoker without asking.
-	if target != claims.UserID && !gateAction(w, r, h.orch, run, "send_dm", "DM [u:"+target+"] from your account: “"+clipLine(postPreview(body.Body, body.Blocks))+"”",
-		map[string]any{"userID": target, "body": body.Body, "attachmentIDs": files, "blocks": body.Blocks}) {
+	if target != claims.UserID && !gateAction(w, r, h.orch, run, "send_dm", "DM [u:"+target+"] from your account: “"+clipLine(postPreview(body.Body, service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards}))+"”",
+		map[string]any{"userID": target, "body": body.Body, "attachmentIDs": files, "blocks": body.Blocks, "cards": body.Cards}) {
 		return
 	}
 	// A reply-mode watcher's every outbound message is gated, DMs included —
@@ -460,7 +468,7 @@ func (h *AgentRunToolHandler) SendDM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.SendAsAgentRunBlocks(r.Context(), claims.ActorID, claims.UserID, conv.ID, service.ParentConversation, text, "", claims.RunID, body.Blocks, files...)
+	msg, err := h.messages.SendAsAgentRunLayout(r.Context(), claims.ActorID, claims.UserID, conv.ID, service.ParentConversation, text, "", claims.RunID, service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards}, files...)
 	if err != nil {
 		writeServiceError(w, r, toolRejection("DM rejected", err, ""))
 		return
@@ -651,10 +659,14 @@ func (h *AgentRunToolHandler) NotifyOwner(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body struct {
-		Body   string       `json:"body"`
-		Blocks model.Blocks `json:"blocks"`
+		Body   string                    `json:"body"`
+		Blocks model.Blocks              `json:"blocks"`
+		Cards  []model.MessageAttachment `json:"cards"`
 	}
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.Blocks) == 0) {
+	if !readAgentPost(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Body) == "" && len(body.Blocks) == 0 && len(body.Cards) == 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "body required")
 		return
 	}
@@ -665,7 +677,7 @@ func (h *AgentRunToolHandler) NotifyOwner(w http.ResponseWriter, r *http.Request
 		return
 	}
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.SendAsAgentRunBlocks(r.Context(), claims.ActorID, claims.UserID, conv.ID, service.ParentConversation, text, "", claims.RunID, body.Blocks)
+	msg, err := h.messages.SendAsAgentRunLayout(r.Context(), claims.ActorID, claims.UserID, conv.ID, service.ParentConversation, text, "", claims.RunID, service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards})
 	if err != nil {
 		writeServiceError(w, r, toolRejection("notify rejected", err, ""))
 		return

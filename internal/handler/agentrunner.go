@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -313,9 +316,10 @@ type postMessageBody struct {
 	Body           string   `json:"body"`
 	IdempotencyKey string   `json:"idempotencyKey"`
 	AttachmentIDs  []string `json:"attachmentIDs"`
-	// Blocks lay the post out like a rich webhook's (agent rules:
-	// service.IncomingWebhookService.AgentBlocks).
-	Blocks model.Blocks `json:"blocks"`
+	// Blocks and Cards lay the post out like a rich webhook's blocks and
+	// attachments (agent rules: service.IncomingWebhookService.AgentLayout).
+	Blocks model.Blocks              `json:"blocks"`
+	Cards  []model.MessageAttachment `json:"cards"`
 }
 
 // PostMessage posts into the run's thread as the agent, capped per run.
@@ -326,7 +330,10 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var body postMessageBody
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && len(body.Blocks) == 0) {
+	if !readAgentPost(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Body) == "" && len(body.AttachmentIDs) == 0 && body.layout().Empty() {
 		writeError(w, http.StatusBadRequest, "bad_request", "body required")
 		return
 	}
@@ -368,7 +375,7 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 	// Models write plain "@qib"; rewrite to real mention markup so it renders
 	// as a chip AND can hand the turn to that agent (chain below).
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.SendAsAgentRunBlocks(r.Context(), claims.ActorID, claims.UserID, run.ParentID, run.ParentType, text, threadRoot, claims.RunID, body.Blocks, files...)
+	msg, err := h.messages.SendAsAgentRunLayout(r.Context(), claims.ActorID, claims.UserID, run.ParentID, run.ParentType, text, threadRoot, claims.RunID, body.layout(), files...)
 	if err != nil {
 		if idemKey != "" {
 			h.forgetPost(idemKey) // the post never happened; let a retry through
@@ -392,8 +399,9 @@ func (h *AgentRunToolHandler) PostMessage(w http.ResponseWriter, r *http.Request
 }
 
 type updateMessageBody struct {
-	Body   string       `json:"body"`
-	Blocks model.Blocks `json:"blocks"`
+	Body   string                    `json:"body"`
+	Blocks model.Blocks              `json:"blocks"`
+	Cards  []model.MessageAttachment `json:"cards"`
 	// ChannelID or UserID name where the message is when it isn't in the
 	// run's own conversation: a channel ([ch:<id>]) or the DM with a person
 	// ([u:<id>]; the agent's own id for a notify_owner message).
@@ -411,10 +419,14 @@ func (h *AgentRunToolHandler) UpdateMessage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body updateMessageBody
-	if err := readAgentJSON(r, &body, maxAgentBodyBytes); err != nil || (strings.TrimSpace(body.Body) == "" && len(body.Blocks) == 0) {
-		writeError(w, http.StatusBadRequest, "bad_request", "body or blocks required")
+	if !readAgentPost(w, r, &body) {
 		return
 	}
+	if strings.TrimSpace(body.Body) == "" && len(body.Blocks) == 0 && len(body.Cards) == 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "body, blocks or cards required")
+		return
+	}
+	layout := service.AgentLayout{Blocks: body.Blocks, Cards: body.Cards}
 	msgID := threadRef(r.PathValue("id"))
 	parentID, parentType := run.ParentID, run.ParentType
 	switch {
@@ -438,15 +450,15 @@ func (h *AgentRunToolHandler) UpdateMessage(w http.ResponseWriter, r *http.Reque
 	}
 	// Elsewhere than the run's own conversation, an update is a post there:
 	// gated as post_to_channel and send_dm are.
-	if parentID != run.ParentID && !gateAction(w, r, h.orch, run, "update_message", "update [m:"+msgID+"]: “"+clipLine(postPreview(body.Body, body.Blocks))+"”",
-		map[string]any{"messageID": msgID, "parentID": parentID, "body": body.Body, "blocks": body.Blocks}) {
+	if parentID != run.ParentID && !gateAction(w, r, h.orch, run, "update_message", "update [m:"+msgID+"]: “"+clipLine(postPreview(body.Body, layout))+"”",
+		map[string]any{"messageID": msgID, "parentID": parentID, "body": body.Body, "blocks": body.Blocks, "cards": body.Cards}) {
 		return
 	}
 	if !h.replyApprovalOK(w, r, run) {
 		return
 	}
 	text := h.orch.LinkifyMentions(r.Context(), run, body.Body)
-	msg, err := h.messages.UpdateAsAgent(r.Context(), claims.ActorID, claims.UserID, parentID, parentType, msgID, text, body.Blocks)
+	msg, err := h.messages.UpdateAsAgent(r.Context(), claims.ActorID, claims.UserID, parentID, parentType, msgID, text, layout)
 	if err != nil {
 		writeServiceError(w, r, toolRejection("update rejected", err, "pass the [m:<id>] your post returned, with channelID or userID when it isn't in this conversation"))
 		return
@@ -739,12 +751,55 @@ func gateAction(w http.ResponseWriter, r *http.Request, orch *agents.Orchestrato
 }
 
 // postPreview is what an approval card quotes of an agent's post: its text,
-// or its blocks' text when it has none.
-func postPreview(body string, blocks model.Blocks) string {
-	if strings.TrimSpace(body) != "" || len(blocks) == 0 {
+// or the text of its blocks and cards when it has none.
+func postPreview(body string, layout service.AgentLayout) string {
+	if strings.TrimSpace(body) != "" || layout.Empty() {
 		return body
 	}
-	return strings.Join(model.BlockTexts(blocks, nil), " ")
+	parts := model.BlockTexts(layout.Blocks, layout.Cards)
+	for _, c := range layout.Cards {
+		parts = append(parts, c.Title, c.Text)
+	}
+	return strings.Join(strings.Fields(strings.Join(parts, " ")), " ")
+}
+
+// readAgentPost decodes a posting tool's arguments. A value of the wrong
+// type (a card's badge sent as a string, a field's short as "yes") is
+// answered with the key and the type it takes, so the model can fix that one
+// key and post again; anything else unreadable is plain invalid JSON.
+func readAgentPost(w http.ResponseWriter, r *http.Request, dest any) bool {
+	err := readAgentJSON(r, dest, maxAgentBodyBytes)
+	if err == nil {
+		return true
+	}
+	msg := "invalid JSON"
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) && typeErr.Field != "" {
+		msg = fmt.Sprintf("%s must be %s, not a %s", typeErr.Field, jsonKind(typeErr.Type), typeErr.Value)
+	}
+	writeError(w, http.StatusBadRequest, "bad_request", msg)
+	return false
+}
+
+// jsonKind names a Go type the way a JSON writer thinks of it.
+func jsonKind(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map, reflect.Pointer:
+		return "an object"
+	case reflect.Slice, reflect.Array:
+		return "an array"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.String:
+		return "a string"
+	default:
+		return "a number"
+	}
+}
+
+// layout is the post's blocks and cards.
+func (b postMessageBody) layout() service.AgentLayout {
+	return service.AgentLayout{Blocks: b.Blocks, Cards: b.Cards}
 }
 
 // clipLine renders agent-supplied text for an approval card: one line, at

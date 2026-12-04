@@ -185,7 +185,7 @@ func (a *App) buildChat(ctx context.Context) error {
 
 	// ------------------------------------------------------------- Webhooks
 	c.webhooks = service.NewIncomingWebhookService(store.NewIncomingWebhookStore(in.db), c.channels, c.messages, c.unfurl, cfg.BaseURL)
-	c.messages.SetAgentBlocks(c.webhooks)
+	c.messages.SetAgentLayout(c.webhooks)
 	c.webhooks.SetDMResolver(c.conversations)
 	c.webhooks.SetUserResolver(c.users)
 	c.webhooks.SetBotProvisioner(c.users)
