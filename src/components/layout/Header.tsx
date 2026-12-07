@@ -477,7 +477,9 @@ export const Header = memo(function Header({
               <DialogHeader>
                 <DialogTitle>About ~{channel.name}</DialogTitle>
               </DialogHeader>
-              <div className="prose-message max-h-[60vh] overflow-y-auto text-sm break-words">
+              {/* pb-1: an emoji's text box reaches below its line, and on the
+                  last line that made this box scroll a pixel or two. */}
+              <div className="prose-message max-h-[60vh] overflow-y-auto pb-1 text-sm break-words">
                 {renderMarkdown(channel.description ?? '')}
               </div>
               {canEdit && (
