@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/DigitalTolk/ex/internal/limits"
 	"github.com/DigitalTolk/ex/internal/model"
 )
 
@@ -346,14 +347,14 @@ func previewBody(body string, names MentionNames) string {
 func renderEmojiShortcodes(body string) string {
 	body = emojiTonedRE.ReplaceAllStringFunc(body, func(s string) string {
 		m := emojiTonedRE.FindStringSubmatch(s)
-		if g, ok := emojiShortcodeToUnicode[strings.ToLower(m[1])]; ok {
+		if g, ok := limits.StandardEmoji(strings.ToLower(m[1])); ok {
 			return g
 		}
 		return s
 	})
 	return emojiBareRE.ReplaceAllStringFunc(body, func(s string) string {
 		m := emojiBareRE.FindStringSubmatch(s)
-		if g, ok := emojiShortcodeToUnicode[strings.ToLower(m[1])]; ok {
+		if g, ok := limits.StandardEmoji(strings.ToLower(m[1])); ok {
 			return g
 		}
 		return s

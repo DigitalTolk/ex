@@ -12,12 +12,12 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/gen2brain/webp"
 
+	"github.com/DigitalTolk/ex/internal/limits"
 	"github.com/DigitalTolk/ex/internal/model"
 	"github.com/DigitalTolk/ex/internal/picture"
 	"github.com/DigitalTolk/ex/internal/store"
@@ -29,8 +29,6 @@ const (
 	maxEmojiSide       = 256
 	maxEmojiSourceSide = 2048
 )
-
-var emojiNameRE = regexp.MustCompile(`^[a-z0-9_+-]{1,32}$`)
 
 // webpEncode is a seam over webp.Encode for the encode-failure arm.
 var webpEncode = webp.Encode
@@ -48,10 +46,14 @@ type EmojiSpec struct {
 // re-encoded as lossless WebP, an animated one (GIF, animated WebP) is copied.
 // Messages and reactions refer to custom emoji by name, so history imported
 // with ":name:" shows the emoji once it exists. Connected clients see it after
-// their next reload (no event is published). Returns whether it was created.
+// their next reload (no event is published). A standard emoji's name (:smile:,
+// :goose:) is refused with ErrInvalidSpec, as it is for an upload; messages that
+// use it show the standard emoji. Returns whether it was created.
 func (im *Importer) UpsertEmoji(ctx context.Context, spec EmojiSpec, img []byte) (bool, error) {
-	if !emojiNameRE.MatchString(spec.Name) {
-		return false, invalid("emoji name %q must be 1-32 chars of [a-z0-9_+-]", spec.Name)
+	// The rule an upload follows: a standard emoji's name is refused, or the
+	// imported emoji would stand in for the standard one in every message.
+	if err := limits.ValidateEmojiName(spec.Name); err != nil {
+		return false, invalid("emoji %q: %v", spec.Name, err)
 	}
 	if spec.CreatedBy == "" {
 		return false, invalid("emoji %s: creator is required", spec.Name)
