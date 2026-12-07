@@ -181,6 +181,23 @@ describe('Header browser behavior', () => {
     expect(onDescriptionSave).not.toHaveBeenCalled();
   });
 
+  // A message emoji's text box reaches below its line. The description box
+  // scrolls and had no padding, so a description ending in an emoji made it
+  // scroll by a pixel or two (the scrollbar showed or flashed).
+  it('shows a description that ends in an emoji without anything to scroll', async () => {
+    if (window.innerWidth <= 767) return;
+    const screen = await render(
+      <div style={{ width: 960 }}>
+        <Header channel={{ ...channel, description: 'See you tomorrow :smile:' }} memberCount={3} />
+      </div>,
+    );
+    await screen.getByTestId('channel-description-teaser').click();
+    await expect.element(screen.getByTestId('channel-description-view')).toBeVisible();
+    const body = screen.getByTestId('channel-description-view').element().querySelector('.prose-message') as HTMLElement;
+    expect(body.textContent).toContain('😄');
+    expect(body.scrollHeight).toBe(body.clientHeight);
+  });
+
   it('toggles mute (unmute label) via the desktop dropdown', async () => {
     if (window.innerWidth <= 767) return;
     const onToggleMute = vi.fn();

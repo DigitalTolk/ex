@@ -65,7 +65,10 @@ export default function ProjectDetailPage() {
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         All projects
       </Link>
-      <div role="tablist" aria-label="Project sections" className="mb-4 flex gap-1 overflow-x-auto border-b border-border">
+      {/* The line under the tabs is an inset shadow, not a border: the strip
+          scrolls, and a tab pulled down over a border (-mb-px) stuck out of
+          it, so the strip scrolled a pixel and cut the open tab's underline. */}
+      <div role="tablist" aria-label="Project sections" className="mb-4 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--color-border)]">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -75,7 +78,7 @@ export default function ProjectDetailPage() {
             aria-selected={tab === t.id}
             aria-controls={`project-panel-${t.id}`}
             onClick={() => setTab(t.id)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors ${
+            className={`border-b-2 px-3 py-2 text-sm whitespace-nowrap transition-colors ${
               tab === t.id
                 ? 'border-primary font-semibold text-foreground'
                 : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'

@@ -735,6 +735,18 @@ describe('conversation route (full route, real browser)', () => {
     await expect.element(screen.getByTestId('pinned-toggle')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  // An emoji-only message shows its emoji large. On a line no taller than the
+  // emoji, the emoji's text box reached a few pixels below the row, so a
+  // short chat ending in one could be scrolled (the scrollbar showed or
+  // flashed).
+  it('leaves a short chat ending in a large emoji with nothing to scroll', async () => {
+    teardown = installFetchStub({ messagesByConv: { [DM_ID]: [aliceMessage(DM_ID, { body: ':tada:' })] } });
+    const screen = await renderRoute(`/conversation/${DM_ID}`);
+    await expect.element(screen.getByText('🎉')).toBeVisible();
+    const scroller = document.querySelector('[data-testid="virtuoso-scroller"]') as HTMLElement;
+    await expect.poll(() => scroller.scrollHeight - scroller.clientHeight).toBe(0);
+  });
+
   it('keeps a message sent with an image in view at the bottom', async () => {
     const messages = Array.from({ length: 40 }, (_, i) =>
       aliceMessage(DM_ID, {

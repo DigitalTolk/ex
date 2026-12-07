@@ -158,9 +158,13 @@ export default function SearchResultsPage() {
 
   return (
     <PageContainer title={`Search: ${typed}`}>
+      {/* Wider than a phone the line under the tabs is an inset shadow, not a
+          border: the strip scrolls, and a tab pulled down over a border
+          (-mb-px) stuck out of it, so the strip scrolled a pixel and cut the
+          open tab's underline. */}
       <div
         role="tablist"
-        className="-mx-2 flex gap-1 overflow-x-auto border-b px-2 pb-2 max-md:border-b-0 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden md:flex-wrap md:pb-0"
+        className="-mx-2 flex gap-1 overflow-x-auto px-2 pb-2 max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden md:flex-wrap md:pb-0 md:shadow-[inset_0_-1px_0_var(--color-border)]"
       >
         {(
           [
@@ -177,7 +181,7 @@ export default function SearchResultsPage() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => updateParams({ type: t.id === 'all' ? null : t.id })}
-            className={`shrink-0 rounded-full border px-3 py-2 text-sm font-medium transition-colors md:-mb-px md:rounded-none md:border-0 md:border-b-2 ${
+            className={`shrink-0 rounded-full border px-3 py-2 text-sm font-medium transition-colors md:rounded-none md:border-0 md:border-b-2 ${
               tab === t.id
                 ? 'border-primary bg-primary/10 text-foreground md:bg-transparent'
                 : 'border-border bg-background text-muted-foreground hover:text-foreground md:border-transparent md:bg-transparent'
