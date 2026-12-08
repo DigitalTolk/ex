@@ -69,6 +69,10 @@ type AuthService struct {
 	// runners, when set, disconnects the account's ex-runners on password
 	// reset, alongside the refresh tokens.
 	runners RunnerRevoker
+	// guestPasswordMaxIdle and guestExpiryLocker drive the idle-guest
+	// password sweep (guest_password_expiry.go).
+	guestPasswordMaxIdle time.Duration
+	guestExpiryLocker    DirectorySyncLocker
 	// mailer delivers transactional email (invites, password resets). Nil
 	// when SMTP is unconfigured: links are still minted and returned to the
 	// caller, they just aren't delivered.
@@ -898,6 +902,10 @@ func (s *AuthService) GuestLogin(ctx context.Context, email, password string) (a
 	if err != nil {
 		return "", "", nil, err
 	}
+	// A sign-in restarts the guest's idle window (guest_password_expiry.go).
+	now := time.Now()
+	_ = s.users.PatchUser(ctx, user.ID, store.UserPatch{LastSeenAt: &now})
+	user.LastSeenAt = &now
 	return accessToken, refreshTokenRaw, user, nil
 }
 

@@ -17,6 +17,7 @@ func (s *AuthService) Wired() error {
 		wiring.Dep{Name: "password reset store", Set: s.resets != nil},
 		wiring.Dep{Name: "runner revoker", Set: s.runners != nil},
 		wiring.Dep{Name: "channel joiner", Set: s.joiner != nil},
+		wiring.Dep{Name: "guest password expiry", Set: s.guestExpiryLocker != nil && s.guestPasswordMaxIdle > 0},
 	)
 }
 
