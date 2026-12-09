@@ -245,7 +245,7 @@ const HAST_COMPONENTS_MAP: Record<string, AnyComponent> = {
   h4: ({ children }) => <h4 className={headingClass(4)}>{children}</h4>,
   h5: ({ children }) => <h5 className={headingClass(5)}>{children}</h5>,
   h6: ({ children }) => <h6 className={headingClass(6)}>{children}</h6>,
-  hr: () => <hr className="my-3 border-muted" />,
+  hr: () => <hr className="my-3 border-muted-foreground/40" />,
   blockquote: ({ children }) => (
     <blockquote className="my-1 border-l-2 border-muted-foreground/30 pl-3 text-muted-foreground">{children}</blockquote>
   ),
