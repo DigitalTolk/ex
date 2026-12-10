@@ -280,6 +280,12 @@ password and can recover it two ways:
 Either way the link is single-use, expires in one hour, and redeeming it
 revokes every existing session for that account.
 
+**Idle guests lose their password.** A daily check clears the password of
+every guest not seen for `GUEST_PASSWORD_EXPIRY` (default 30 days; a guest
+that never signed in counts from when it was created) and ends its sessions.
+The account itself stays: "Forgot your password?" sets a new password, and
+that restarts the window.
+
 **SSO users can never have a password reset here.** Their credential lives in
 the identity provider; the server refuses to mint or redeem a reset for an
 OIDC account (the check keys on the auth provider, so an SSO user demoted to
@@ -306,6 +312,7 @@ unknown address, so neither can be used to enumerate accounts.
 | `USERGROUP_SYNC_INTERVAL` | `30m`                       | User-group sync from Microsoft 365 (first sync one interval after start, none at boot; admins can also sync at once) |
 | `MS_TOKEN_KEY`       | -                                 | Base64 of 32 random bytes sealing users' Microsoft tokens — enables SharePoint link sharing (needs `MS_TENANT_ID`, `OIDC_ISSUER` and admin-consented delegated `Files.ReadWrite.All` + `offline_access`) |
 | `MS_SHAREPOINT_HOSTS` | any `*.sharepoint.com`           | Comma-separated hosts whose links are shared |
+| `GUEST_PASSWORD_EXPIRY` | `720h` (30 days)               | Clear the password of a guest not seen for this long (checked daily; "Forgot your password?" sets a new one) |
 | `SESSION_MAX_AGE`    | `2160h` (90 days)                 | Absolute session lifetime: refresh stops working this long after sign-in |
 | `OIDC_ALLOWED_EMAIL_DOMAINS` | -                         | Comma-separated email domains allowed to sign in via SSO (unset = any) |
 | `CONNECTOR_PROVIDER_URL` | -                             | Connector catalogue provider; must resolve to a public address (or be under `CONNECTOR_PRIVATE_DOMAINS`) outside development |
