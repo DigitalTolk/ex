@@ -30,6 +30,7 @@ import { SWIPE_SURFACE_ATTR, shouldCommitSwipe, swipeStartsOn } from '@/lib/swip
 import { UpdateBanner } from '@/components/UpdateBanner';
 import { LoadingBar } from '@/components/layout/LoadingBar';
 import { NotificationPermissionBanner } from '@/components/NotificationPermissionBanner';
+import { PendingApprovalsBar } from '@/components/chat/PendingApprovalsBar';
 import { SCROLL_FADE_TOP, trackScrolledOffTop } from '@/lib/scroll-fade';
 
 interface AppLayoutProps {
@@ -425,6 +426,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           >
             <UpdateBanner />
             <NotificationPermissionBanner />
+            <PendingApprovalsBar />
           </div>
 
           <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
