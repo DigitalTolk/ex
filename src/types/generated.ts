@@ -2236,6 +2236,12 @@ export interface TaskSpec {
    * mismatch means the checkouts live elsewhere and it is inheriting.
    */
   runnerID?: string;
+  /**
+   * GitHost is the team's GitLab (AGENT_GIT_HOST, e.g. gitlab.example.com;
+   * "" when unset): the agent clones, fetches and pushes the repos there,
+   * and the runner lets git sign in through the GitLab CLI for that host.
+   */
+  gitHost?: string;
 }
 /**
  * TaskSpecRepo is one repo on the runner's spec.

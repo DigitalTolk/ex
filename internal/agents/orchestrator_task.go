@@ -15,11 +15,6 @@ import (
 // Coding-task hooks on the orchestrator (plan-coding-agent.md). Everything
 // here is inert until SetTaskStore wires persistence.
 
-// taskConnectorSlug is the connector every task run rides when the requester
-// has it installed — the runner needs the GitLab credential for clone/push
-// and the MR call.
-const taskConnectorSlug = "gitlab"
-
 // StartTaskRun starts a run bound to a task: the task's agent, executed for
 // the REQUESTER (their machine, their quota) even when a steering message
 // came from someone else, threaded under the task card, with an explicit
@@ -167,31 +162,6 @@ func (o *Orchestrator) postDevAccessRefusal(ctx context.Context, agent, invoker 
 	}
 }
 
-// withTaskConnectors appends the gitlab connector to a task run's picks when
-// the requester has it installed and it isn't already there.
-func (o *Orchestrator) withTaskConnectors(ctx context.Context, invokerID string, slugs []string) []string {
-	if o.connectors == nil {
-		return slugs
-	}
-	for _, s := range slugs {
-		if s == taskConnectorSlug {
-			return slugs
-		}
-	}
-	idx, err := o.connectors.InstalledIndex(ctx, invokerID)
-	if err != nil {
-		return slugs
-	}
-	for _, c := range idx {
-		// Agent-use "never" means only an explicit /pick attaches it — an
-		// automatic attach is exactly what the requester ruled out.
-		if c.Slug == taskConnectorSlug && c.AgentUse != model.ConnectorAgentUseNever {
-			return append(append([]string(nil), slugs...), taskConnectorSlug)
-		}
-	}
-	return slugs
-}
-
 // taskForClaim resolves a run's task for the claim path and enforces
 // machine affinity: a task pinned to another of the owner's runners that is
 // still LIVE belongs to that machine (skip). A dead pinned runner releases
@@ -279,8 +249,9 @@ func (o *Orchestrator) pinTaskRun(ctx context.Context, task *model.CodingTask, r
 	}
 }
 
-// taskSpecOf snapshots the task for the runner.
-func taskSpecOf(t *model.CodingTask) *model.TaskSpec {
+// taskSpecOf snapshots the task for the runner, with the team's GitLab
+// (gitHost) its repos live on.
+func taskSpecOf(t *model.CodingTask, gitHost string) *model.TaskSpec {
 	spec := &model.TaskSpec{
 		ID:           t.ID,
 		ProjectKey:   t.ProjectKey,
@@ -293,6 +264,7 @@ func taskSpecOf(t *model.CodingTask) *model.TaskSpec {
 		ThreadRootID: t.ThreadRootID,
 		SignedOff:    t.SignedOffAt != nil,
 		RunnerID:     t.RunnerID,
+		GitHost:      gitHost,
 	}
 	if t.TestPlan != nil {
 		spec.TestURL = t.TestPlan.URL
@@ -372,33 +344,66 @@ func mrSuffix(r model.TaskRepo) string {
 	return ""
 }
 
-// renderProjectsIndex is the bundle's ambient list of KNOWN projects (products
-// and their repos) so an intake run can hand a "finish CS-7 in CliffHub" ask
-// straight to create_coding_task with the right project, and knows when to
-// ask the requester instead.
-func renderProjectsIndex(projects []*model.CodingProject, denied func(*model.CodingProject) bool) string {
-	if len(projects) == 0 {
+// projectsIndexLimit bounds the projects list in a bundle.
+const projectsIndexLimit = 4000
+
+// renderProjectsIndex is the bundle's ambient list of KNOWN projects, as
+// CliffHub holds them (products, their repos, who may work on them), so a
+// run finds a product here before it goes looking in GitLab, hands it to
+// create_coding_task with the right repos, and refuses one the requester may
+// not have worked on. It never goes over limit and never drops the list:
+// past the room for full rows, the rest are named without their repos, and
+// what doesn't fit at all is counted.
+func renderProjectsIndex(projects []*model.CodingProject, denied func(*model.CodingProject) bool, limit int) string {
+	var live []*model.CodingProject
+	for _, p := range projects {
+		if !p.Archived {
+			live = append(live, p)
+		}
+	}
+	if len(live) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\n# Known coding projects (products → repos)\n")
-	b.WriteString("Use the PRODUCT name as create_coding_task's project. A product not listed here needs its " +
-		"repos (frontend/backend/…) from the requester — ask, never guess a single repo for a full-stack change.\n")
-	for _, p := range projects {
-		if p.Archived {
-			continue
+	b.WriteString("\n# Projects (from CliffHub: each product, its repos, who may work on it)\n" +
+		"Look a product up HERE before searching GitLab or reading code: its repos are listed. Use the product " +
+		"name as create_coding_task's project. (no access) means the requester isn't on its access list: don't " +
+		"look into it or call create_coding_task, tell them whoever manages the project can add them. A product " +
+		"not listed: ask the requester for its repos, never guess one.\n")
+	tag := func(p *model.CodingProject) string {
+		if denied != nil && denied(p) {
+			return " (no access)"
 		}
+		return ""
+	}
+	full := make([]string, len(live))
+	short := make([]string, len(live))
+	for i, p := range live {
 		var repos []string
 		for _, r := range p.Repos {
 			repos = append(repos, r.Path+" ("+r.Role+")")
 		}
-		line := fmt.Sprintf("- %s: %s", p.Name, strings.Join(repos, ", "))
-		if denied != nil && denied(p) {
-			line += " | NO ACCESS: the requester is not on this project's access list, so the dev agent " +
-				"can't work on it for them. Don't call create_coding_task for it: tell them they're not on the " +
-				"project's access list and that whoever manages the project can add them."
+		full[i] = fmt.Sprintf("- %s%s: %s\n", p.Name, tag(p), strings.Join(repos, ", "))
+		short[i] = fmt.Sprintf("- %s%s\n", p.Name, tag(p))
+	}
+	// rest[i] is what naming projects i.. takes: a row gets its repos only
+	// while every later project can still be named after it.
+	rest := make([]int, len(live)+1)
+	for i := len(live) - 1; i >= 0; i-- {
+		rest[i] = rest[i+1] + len(short[i])
+	}
+	// What a "…and N more" line can cost, kept free so it always fits.
+	const moreRoom = 64
+	for i := range live {
+		switch {
+		case b.Len()+len(full[i])+rest[i+1]+moreRoom <= limit:
+			b.WriteString(full[i])
+		case b.Len()+len(short[i])+moreRoom <= limit:
+			b.WriteString(short[i])
+		default:
+			fmt.Fprintf(&b, "- …and %d more, not listed here\n", len(live)-i)
+			return b.String()
 		}
-		b.WriteString(line + "\n")
 	}
 	return b.String()
 }

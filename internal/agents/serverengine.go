@@ -353,6 +353,9 @@ func (e *ServerEngine) connectorTools(ctx context.Context, run *model.Run, progr
 	desc.WriteString("Find a service's endpoint with connector_lookup (query words, then route_id) " +
 		"BEFORE calling it — it replaces reading whole doc files; connector_doc reads one full file " +
 		"when lookup isn't enough; then use connector_call for the API itself.\n")
+	desc.WriteString("Docs before calls: find the right endpoint in the docs (connector_lookup) before " +
+		"calling anything, then call it. Take as many calls as the task really needs, but never call an API " +
+		"to find out what it does or returns: that is what the docs are for.\n")
 	desc.WriteString("Who the invoker is on a service (name, email, ids): connector_doc file " +
 		"\"_identity.json\" — captured at connect time; NEVER call auth/me-style endpoints for it.\n")
 

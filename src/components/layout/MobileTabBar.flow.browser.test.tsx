@@ -16,6 +16,7 @@ vi.mock('@/lib/api', async (orig) => ({ ...(await orig<object>()), apiFetch: vi.
 vi.mock('./Sidebar', () => ({ Sidebar: () => <nav data-testid="channel-list">channels</nav> }));
 vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">You</button> }));
 vi.mock('@/components/NotificationPermissionBanner', () => ({ NotificationPermissionBanner: () => null }));
+vi.mock('@/components/chat/PendingApprovalsBar', () => ({ PendingApprovalsBar: () => null }));
 vi.mock('@/components/UpdateBanner', () => ({ UpdateBanner: () => null }));
 vi.mock('./LoadingBar', () => ({ LoadingBar: () => null }));
 // SearchBar's contract with the sheet: a result is a link, and opening one

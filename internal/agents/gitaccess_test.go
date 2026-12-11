@@ -95,7 +95,8 @@ func TestBundle_DecidesOnLookupsFirst(t *testing.T) {
 		if tools < 0 || step < tools || search < step {
 			t.Fatalf("%s: the lookup decision must open the workspace-tools section:\n%s", harness, got)
 		}
-		for _, want := range []string{"no read or search calls", "the # Thread section already holds", "fetch exactly that"} {
+		for _, want := range []string{"no read or search calls", "the # Thread section already holds", "fetch exactly that",
+			"Spend calls as if each costs the requester time", "never re-check what it states", "stop calling the moment you can answer"} {
 			if !strings.Contains(got, want) {
 				t.Fatalf("%s: lacks %q", harness, want)
 			}
