@@ -371,6 +371,10 @@ func oldDevPersona(t *testing.T) string {
 		t.Fatal("the projects lookup moved; update the test")
 	}
 	old := strings.Replace(devPersona, added, "", 1)
+	if !strings.Contains(old, devVerifySentence) {
+		t.Fatal("the verification sentence moved; update the test")
+	}
+	old = strings.Replace(old, devVerifySentence, "run the tests before claiming anything works", 1)
 	return strings.Replace(old, lookup, "Known products are listed in your context under \"# Known coding projects\"; "+
 		"for a product Ex hasn't seen, ask", 1)
 }
@@ -400,6 +404,7 @@ func TestAgentCovRetiredDevPromptIsTheOldDefault(t *testing.T) {
 func TestAgentCovDevPromptGitLabRules(t *testing.T) {
 	for _, want := range []string{
 		"Look the product up first in your context under \"# Projects (from CliffHub)\"",
+		"check in proportion to the change", "none for a docs- or text-only change",
 		"marks (no access) the ones the requester may not have worked on",
 		"You set up the task's checkouts yourself",
 		"git and the GitLab CLI (glab) on the requester's machine",
