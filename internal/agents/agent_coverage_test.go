@@ -356,6 +356,108 @@ func TestAgentCovRetiredDesignPromptIsTheOldDefault(t *testing.T) {
 	}
 }
 
+// oldDevPersona is dev's prompt as origin/main seeded it before its GitLab
+// work moved to git and glab: the current one without the GitLab sentence.
+func oldDevPersona(t *testing.T) string {
+	t.Helper()
+	added := " " + devGitLabSentence
+	if !strings.Contains(devPersona, added) {
+		t.Fatal("the GitLab sentence moved; update the test")
+	}
+	lookup := "Look the product up first in your context under " + devProjectsHeading + ": it lists each product's " +
+		"repos and marks (no access) the ones the requester may not have worked on (tell them so, don't look into " +
+		"it); for a product not listed, ask"
+	if !strings.Contains(devPersona, lookup) {
+		t.Fatal("the projects lookup moved; update the test")
+	}
+	old := strings.Replace(devPersona, added, "", 1)
+	return strings.Replace(old, lookup, "Known products are listed in your context under \"# Known coding projects\"; "+
+		"for a product Ex hasn't seen, ask", 1)
+}
+
+// dev's earlier default is its prompt without the GitLab sentence. The hash is
+// pinned here too, so a later edit elsewhere in the prompt cannot quietly make
+// the derived old prompt (and with it this check) drift from what was seeded.
+func TestAgentCovRetiredDevPromptIsTheOldDefault(t *testing.T) {
+	const seeded = "74cb216db984fd85aa8f497fca503b1501e5608cbd623af8dc45f4897d52012f"
+	sum := sha256.Sum256([]byte(oldDevPersona(t)))
+	got := hex.EncodeToString(sum[:])
+	if got != seeded {
+		t.Fatalf("old dev prompt hash %s is not the seeded one; the prompt changed outside the GitLab sentence", got)
+	}
+	if !slices.Contains(retiredPersonas[AgentSlugDev], got) {
+		t.Fatalf("old dev prompt hash %s is not retired", got)
+	}
+	cur := sha256.Sum256([]byte(devPersona))
+	if slices.Contains(retiredPersonas[AgentSlugDev], hex.EncodeToString(cur[:])) {
+		t.Fatal("the current dev prompt must not be retired")
+	}
+}
+
+// The dev prompt's GitLab rules: checkouts are its own job, GitLab goes
+// through git and glab as the requester (never a connector), the push waits
+// for request_mr's sign-off, and the MRs are opened with glab and recorded.
+func TestAgentCovDevPromptGitLabRules(t *testing.T) {
+	for _, want := range []string{
+		"Look the product up first in your context under \"# Projects (from CliffHub)\"",
+		"marks (no access) the ones the requester may not have worked on",
+		"You set up the task's checkouts yourself",
+		"git and the GitLab CLI (glab) on the requester's machine",
+		"signed in as them",
+		"never a connector",
+		"Push only after request_mr says they signed off",
+		"open the merge requests with glab",
+		"record them with record_mrs",
+	} {
+		if !strings.Contains(devPersona, want) {
+			t.Errorf("dev prompt lacks %q", want)
+		}
+	}
+	if !strings.HasSuffix(devPersona, devGitLabSentence+" Be direct and concise.") {
+		t.Error("the GitLab rules must sit right before the closing line")
+	}
+}
+
+// An unedited dev agent still on the old default prompt moves to the new one
+// at boot; one an admin edited keeps its text.
+func TestAgentCovSeedUpgradesUneditedDevPrompt(t *testing.T) {
+	ctx := context.Background()
+	svc, dir, _ := agentCovNewSvc()
+	if err := svc.SeedDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	setPersona := func(text string) {
+		t.Helper()
+		tpl, _ := dir.GetTemplate(ctx, AgentSlugDev)
+		tpl.Persona = text
+		if err := dir.PutTemplate(ctx, tpl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	persona := func() string {
+		t.Helper()
+		tpl, _ := dir.GetTemplate(ctx, AgentSlugDev)
+		return tpl.Persona
+	}
+
+	setPersona(oldDevPersona(t))
+	if err := svc.SeedDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if persona() != devPersona {
+		t.Fatal("unedited old dev prompt was not upgraded")
+	}
+
+	edited := oldDevPersona(t) + " Always push through the connector."
+	setPersona(edited)
+	if err := svc.SeedDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if persona() != edited {
+		t.Fatal("an edited dev prompt was overwritten")
+	}
+}
+
 func TestAgentCovCreateAgent(t *testing.T) {
 	ctx := context.Background()
 	svc, dir, users := agentCovNewSvc()

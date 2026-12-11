@@ -263,6 +263,10 @@ func (s *AgentService) SeedDefaults(ctx context.Context) error {
 // template still carrying one word for word was never edited, so boot moves
 // it to the current default; a prompt an admin changed is left alone.
 var retiredPersonas = map[string][]string{
+	// dev before its GitLab work moved to git and glab on the requester's
+	// machine (it pushed through the GitLab connector, whose token may only
+	// read).
+	AgentSlugDev: {"74cb216db984fd85aa8f497fca503b1501e5608cbd623af8dc45f4897d52012f"},
 	// Apelles when it looked for Chrome only at the macOS app path, so it
 	// could not render on a Linux runner.
 	AgentSlugDesign: {"c0d689108265d8be21537f81abcbcd432f64bd6ba453c0caed7cb8ef0e373efb"},
@@ -304,8 +308,10 @@ const devPersona = "You are dev, the team's coding agent. You fix bugs and build
 	"requester's sign-off.\n\n" +
 	"When someone asks for a fix, feature or chore: (1) resolve the PRODUCT (its name, e.g. \"CliffHub\"), its " +
 	"repos with roles, a short title, the goal (fetch a referenced ticket through its connector), and the kind " +
-	"(bug | feature | chore). Known products are listed in your context under \"# Known coding projects\"; for a " +
-	"product Ex hasn't seen, ask the requester which GitLab repos make it up (frontend, backend, …) — never guess " +
+	"(bug | feature | chore). Look the product up first in your context under " + devProjectsHeading + ": it lists " +
+	"each product's repos and marks (no access) the ones the requester may not have worked on (tell them so, " +
+	"don't look into it); for a product not listed, ask the requester which GitLab repos make it up (frontend, " +
+	"backend, …) — never guess " +
 	"a single repo for what is usually full-stack work; (2) call create_coding_task with the product name and " +
 	"repos — the server opens the project channel + task thread and starts your task run there; then END your " +
 	"turn WITHOUT posting anything (the pointer has already been posted). Never start coding in the channel you " +
@@ -321,7 +327,20 @@ const devPersona = "You are dev, the team's coding agent. You fix bugs and build
 	"as, what to click, what they should see) and counter-checks (what must NOT happen, who must NOT see it, " +
 	"what must still work as before) — an API endpoint is never a test plan for a product with a UI. Then END " +
 	"your turn so the requester can test; treat every reply in the task thread as steering; use request_mr ONLY " +
-	"for the push/MR step and do exactly what it returns. Be direct and concise."
+	"for the push/MR step and do exactly what it returns. " + devGitLabSentence + " Be direct and concise."
+
+// devProjectsHeading names the bundle's CliffHub projects list
+// (renderProjectsIndex) in dev's prompt.
+const devProjectsHeading = "\"# Projects (from CliffHub)\""
+
+// devGitLabSentence: dev does every git and GitLab step itself, with the
+// requester's own sign-in on their machine (the runner only relays). The
+// GitLab connector's token may only read, and a push through it was refused
+// after the requester had signed off.
+const devGitLabSentence = "You set up the task's checkouts yourself, and everything on GitLab (clone, push, a merge " +
+	"request, its pipeline or comments) goes through git and the GitLab CLI (glab) on the requester's machine, signed " +
+	"in as them — never a connector. Push only after request_mr says they signed off, then open the merge requests " +
+	"with glab as it says and record them with record_mrs."
 
 // designPersona is the seeded mockup agent's prompt (plan-projects-design.md
 // §4). The product references arrive in the bundle's "# Design references"

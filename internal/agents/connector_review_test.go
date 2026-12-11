@@ -106,17 +106,16 @@ func (failingIndexRegistry) InstalledIndex(context.Context, string) ([]Connector
 }
 
 // Agent-use "never" means only the invoker's explicit /pick attaches that
-// connector. Two server paths attached connectors without one and ignored the
-// setting: a standing order's pinned connectors (which an agent can write via
-// create_schedule) and the gitlab connector every coding-task run rides.
+// connector. A standing order's pinned connectors (which an agent can write
+// via create_schedule) attached connectors without one and ignored the
+// setting.
 func TestOrchestrator_NeverConnectorsOnlyAttachByExplicitPick(t *testing.T) {
 	fx := newOrchFixture(t)
 	reg := &stubConnectorRegistry{
-		slugs: map[string]bool{"secretsvc": true, "core": true, taskConnectorSlug: true},
+		slugs: map[string]bool{"secretsvc": true, "core": true},
 		index: []ConnectorIndexEntry{
 			{Slug: "secretsvc", AgentUse: model.ConnectorAgentUseNever},
 			{Slug: "core", AgentUse: model.ConnectorAgentUseAsk},
-			{Slug: taskConnectorSlug, AgentUse: model.ConnectorAgentUseNever},
 		},
 	}
 	fx.orch.SetConnectorRegistry(reg)
@@ -141,9 +140,6 @@ func TestOrchestrator_NeverConnectorsOnlyAttachByExplicitPick(t *testing.T) {
 	explicit := start("m2", "/secretsvc check this", &watchSpec{Instruction: "x"})
 	if len(explicit.ConnectorSlugs) != 1 || explicit.ConnectorSlugs[0] != "secretsvc" {
 		t.Fatalf("the invoker's own explicit pick still attaches: %v", explicit.ConnectorSlugs)
-	}
-	if got := fx.orch.withTaskConnectors(ctx, "u-alice", nil); len(got) != 0 {
-		t.Fatalf("a never-gitlab must not auto-attach to task runs: %v", got)
 	}
 
 	fx.orch.SetConnectorRegistry(&failingIndexRegistry{*reg})
