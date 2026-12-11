@@ -30,6 +30,7 @@ import { isUserAttentive, suppressionWindowMs } from '@/lib/user-activity';
 import { classifyParentArrival, resolveParentKind } from '@/lib/message-arrival';
 import { isAtBottom, isAtLiveTail, isReadHeld, noteMissedArrival, releaseRead, setUnreadAnchor, threadReadKey } from '@/lib/read-position';
 import { slugify } from '@/lib/format';
+import { approvalDeepLink } from '@/lib/approvals';
 import { isOwnMessage } from '@/lib/message-users';
 import {
   appendMessageToCache,
@@ -690,19 +691,9 @@ export default function ChatPage() {
       if (a.state !== 'pending') return;
       if (!user?.id || a.invokerID !== user.id) return;
       const parentType = a.parentType === 'conversation' ? 'conversation' : 'channel';
-      // Channel routes are by SLUG, so resolve it from the cached channel list
-      // the same way the channel-rename/remove handlers below do. A cache miss
-      // yields no link rather than a broken one — the alert still surfaces.
-      let deepLink = '';
-      if (parentType === 'conversation') {
-        deepLink = `/conversation/${a.parentID}`;
-      } else {
-        const chans = queryClient.getQueryData<{ channelID: string; channelName: string }[]>(
-          queryKeys.userChannels(),
-        );
-        const ch = chans?.find((c) => c.channelID === a.parentID);
-        if (ch) deepLink = `/channel/${slugify(ch.channelName)}`;
-      }
+      // A cache miss yields no link rather than a broken one: the alert still
+      // surfaces.
+      const deepLink = approvalDeepLink(queryClient, a.parentID, parentType);
       const options = a.options ?? undefined;
       notifyApproval({
         approvalID: a.approvalID,

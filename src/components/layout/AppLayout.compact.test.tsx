@@ -49,6 +49,7 @@ vi.mock('./AppTopBar', () => ({
 }));
 vi.mock('@/components/UpdateBanner', () => ({ UpdateBanner: () => null }));
 vi.mock('@/components/NotificationPermissionBanner', () => ({ NotificationPermissionBanner: () => null }));
+vi.mock('@/components/chat/PendingApprovalsBar', () => ({ PendingApprovalsBar: () => null }));
 
 const originalInnerWidth = window.innerWidth;
 
