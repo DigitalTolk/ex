@@ -229,8 +229,11 @@ func (s *AuthService) ResetPassword(ctx context.Context, token, password string)
 	}
 	// Field-level: writing back the whole copy read above could undo a
 	// deactivation (or demotion) that landed in between.
+	// Seen now too: a new password restarts the idle window, or the next
+	// guest-expiry sweep would clear it before its first sign-in.
 	hash := string(hashed)
-	if err := s.users.PatchUser(ctx, user.ID, store.UserPatch{PasswordHash: &hash, UpdatedAt: time.Now()}); err != nil {
+	now := time.Now()
+	if err := s.users.PatchUser(ctx, user.ID, store.UserPatch{PasswordHash: &hash, LastSeenAt: &now, UpdatedAt: now}); err != nil {
 		return fmt.Errorf("auth: update password: %w", err)
 	}
 	// Evict the cached copy so nothing serves the superseded hash. (Not a

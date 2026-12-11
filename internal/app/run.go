@@ -52,6 +52,9 @@ func (a *App) startBackground() {
 	c, ag := &a.chat, &a.agents
 
 	safe.Go(a.track(func() { c.users.RunExpiredStatusSweeper(ctx, time.Minute) }))
+	// Clear the passwords of guests idle past GUEST_PASSWORD_EXPIRY: at boot,
+	// then daily (Redis-lock elected).
+	go a.track(func() { c.auth.RunGuestPasswordExpiry(ctx, 24*time.Hour) })()
 	// Seed the gg/qib templates AND their shared agent users (idempotent;
 	// never overwrites admin edits), then start the run reconciler: boot
 	// recovery of active runs + the deadline/lease sweep that turns a closed

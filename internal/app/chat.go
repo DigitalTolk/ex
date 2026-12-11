@@ -86,6 +86,7 @@ func (a *App) buildChat(ctx context.Context) error {
 	c.mailer = mailer
 	c.auth.SetMailer(mailer, cfg.BaseURL)
 	c.auth.SetGuestLoginAnyRole(cfg.GuestLoginAnyRole)
+	c.auth.SetGuestPasswordExpiry(cfg.GuestPasswordExpiry, in.cache)
 	c.auth.SetSessionMaxAge(cfg.SessionMaxAge)
 	c.auth.SetAllowedEmailDomains(cfg.OIDCAllowedEmailDomains)
 	var avatarSigner service.AvatarSigner
