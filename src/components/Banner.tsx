@@ -1,11 +1,5 @@
 import type { ReactNode } from 'react';
-
-export type BannerTone = 'info' | 'warn';
-
-const TONE_CLASSES: Record<BannerTone, string> = {
-  info: 'border-sky-300 bg-sky-100 text-sky-900 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-100',
-  warn: 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100',
-};
+import { TONE_CLASSES, type BannerTone } from './banner-tone';
 
 interface BannerProps {
   tone: BannerTone;
@@ -39,11 +33,11 @@ export function Banner({ tone, icon, children, actions, testId, centered = false
       data-testid={testId}
       className={`flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-sm ${TONE_CLASSES[tone]}`}
     >
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {icon}
-        <span>{children}</span>
+        <span className="min-w-0">{children}</span>
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
     </div>
   );
 }

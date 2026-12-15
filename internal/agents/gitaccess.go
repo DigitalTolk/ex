@@ -21,8 +21,8 @@ func (o *Orchestrator) SetGitHost(host string) {
 // Claude Code gets it: its shell is the machine's own (credential paths named
 // in a command raise an approval card). Codex's chat shell is read-only with
 // no network and the credential paths denied, a server-side run has no shell,
-// and a coding task has its own git flow (the runner clones and request_mr
-// ships), so none of those could act on it.
+// and a coding task gets the same from its runner's task frame (the repos,
+// their clone addresses and how git signs in), so none of those need it.
 func (b *bundleBuilder) gitAccess() {
 	host := b.o.gitHost
 	claude := b.run.Harness == model.HarnessClaude || b.run.Harness == ""
