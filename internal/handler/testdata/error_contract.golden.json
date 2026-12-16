@@ -722,22 +722,22 @@
     }
   },
   {
-    "case": "row: attachment: file type not allowed for agent uploads",
+    "case": "row: attachment: file type not allowed for agent and bot uploads",
     "status": 415,
     "body": {
       "error": {
         "code": "unsupported_type",
-        "message": "attachment: file type not allowed for agent uploads"
+        "message": "attachment: file type not allowed for agent and bot uploads"
       }
     }
   },
   {
-    "case": "row: attachment: file exceeds the agent upload limit",
+    "case": "row: attachment: file exceeds the upload limit",
     "status": 413,
     "body": {
       "error": {
         "code": "too_large",
-        "message": "attachment: file exceeds the agent upload limit"
+        "message": "attachment: file exceeds the upload limit"
       }
     }
   },

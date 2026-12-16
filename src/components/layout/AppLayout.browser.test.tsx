@@ -79,6 +79,7 @@ vi.mock('./AppTopBar', () => ({
 vi.mock('@/components/NotificationPermissionBanner', () => ({
   NotificationPermissionBanner: () => null,
 }));
+vi.mock('@/components/chat/PendingApprovalsBar', () => ({ PendingApprovalsBar: () => null }));
 vi.mock('./LoadingBar', () => ({ LoadingBar: () => null }));
 
 vi.mock('@/hooks/useServerVersion', () => ({

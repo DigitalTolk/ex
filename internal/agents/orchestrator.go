@@ -1079,9 +1079,6 @@ func (o *Orchestrator) startRun(ctx context.Context, in invocation, resolved *mo
 		if bind.prompt != "" {
 			prompt = clipText(bind.prompt, maxPromptChars)
 		}
-		// The gitlab connector rides every task run when the requester has it
-		// installed: the runner needs the credential for clone/push/MR.
-		connectorSlugs = o.withTaskConnectors(ctx, invokerID, connectorSlugs)
 	}
 	run := &model.Run{
 		ID:               store.NewID(),
@@ -1740,7 +1737,7 @@ func (o *Orchestrator) claimOnce(ctx context.Context, ownerID, runnerID string, 
 		var taskSpec *model.TaskSpec
 		if task != nil {
 			o.pinTaskRun(ctx, task, run, runnerID)
-			taskSpec = taskSpecOf(task)
+			taskSpec = taskSpecOf(task, o.gitHost)
 		}
 		agentName, invokerName := o.claimNames(ctx, run)
 		o.setState(ctx, run, service.StateEmojiRead)
@@ -3188,7 +3185,11 @@ func (b *bundleBuilder) toolCraft() {
 		"- Prefer one more targeted call over guessing. If something stays out of reach after that, say exactly " +
 		"what you could and couldn't see — never present a partial view as the whole.\n" +
 		"- Reference messages as clickable links (link_message), and act with the lightest tool that does the job " +
-		"— a reaction, not a post, to acknowledge.\n")
+		"— a reaction, not a post, to acknowledge.\n" +
+		"- Spend calls as if each costs the requester time, because it does: the fewest that get the answer. Use " +
+		"what this context already holds (the thread, the projects list, instructions) before calling anything, " +
+		"never re-check what it states, don't explore around the ask, and stop calling the moment you can answer. " +
+		"A simple question gets a simple answer, not an investigation.\n")
 }
 
 // memory is the agent's own core memory for THIS invoker (buzz's engrams),
@@ -3350,7 +3351,7 @@ func (b *bundleBuilder) projects() {
 	added := false
 	if b.o.tasks != nil && b.run.TaskID == "" {
 		if projects, err := b.o.tasks.ListProjects(b.ctx); err == nil {
-			if s := renderProjectsIndex(projects, b.devAccessDenied()); s != "" && len(s) <= 4000 {
+			if s := renderProjectsIndex(projects, b.devAccessDenied(), projectsIndexLimit); s != "" {
 				added = b.take(s)
 			}
 		}

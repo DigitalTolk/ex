@@ -53,6 +53,7 @@ func baseConfig(t *testing.T) *config.Config {
 		JWTAccessTTL:          15 * time.Minute,
 		JWTRefreshTTL:         720 * time.Hour,
 		SessionMaxAge:         2160 * time.Hour,
+		GuestPasswordExpiry:   720 * time.Hour,
 		EmailProvider:         "smtp",
 		SMTPTLSPolicy:         "opportunistic",
 		EmailFrom:             "noreply@example.com",

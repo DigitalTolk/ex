@@ -78,6 +78,10 @@ vi.mock('@/components/NotificationPermissionBanner', () => ({
   NotificationPermissionBanner: () => <div data-testid="notification-permission-banner" />,
 }));
 
+vi.mock('@/components/chat/PendingApprovalsBar', () => ({
+  PendingApprovalsBar: () => <div data-testid="pending-approvals-bar" />,
+}));
+
 
 function GoTo({ to }: { to: string }) {
   const navigate = useNavigate();

@@ -7,6 +7,7 @@ import {
   settleApprovalLocally,
   useAgentApprovalsFor,
   useAgentApprovalsStore,
+  usePendingApprovals,
 } from '@/stores/agent-approvals';
 import { deliverFrame, expectInvalidPayloadReported, wsHandlers } from '@/test/ws-frames';
 
@@ -59,6 +60,8 @@ describe('agent-approvals store', () => {
     expect(card.kind).toBeUndefined();
     expect(card.options).toBeUndefined();
     expect(card.replyText).toBeUndefined();
+    expect(card.agentName).toBeUndefined();
+    expect(card.parentType).toBe('channel');
   });
 
   it('a fully populated request keeps every field', () => {
@@ -66,6 +69,7 @@ describe('agent-approvals store', () => {
       pendingFrame({
         agentID: 'a-gg',
         invokerID: 'u-1',
+        agentName: 'gg',
         parentType: 'conversation',
         messageID: 'm-1',
         summary: 'Run rm -rf?',
@@ -80,6 +84,8 @@ describe('agent-approvals store', () => {
     expect(approvalsFor('chan1')[0]).toMatchObject({
       agentID: 'a-gg',
       invokerID: 'u-1',
+      agentName: 'gg',
+      parentType: 'conversation',
       messageID: 'm-1',
       summary: 'Run rm -rf?',
       risk: 'high',
@@ -91,11 +97,18 @@ describe('agent-approvals store', () => {
     });
   });
 
-  it('empty-string kind and replyText normalize to undefined', () => {
-    onRunApproval(pendingFrame({ kind: '', replyText: '' }));
+  it('empty-string kind, replyText and agentName normalize to undefined', () => {
+    onRunApproval(pendingFrame({ kind: '', replyText: '', agentName: '' }));
     const [card] = approvalsFor('chan1');
     expect(card.kind).toBeUndefined();
     expect(card.replyText).toBeUndefined();
+    expect(card.agentName).toBeUndefined();
+  });
+
+  it('a parent type other than conversation is a channel', () => {
+    onRunApproval(pendingFrame({ approvalID: 'ap-c', parentType: 'channel' }));
+    onRunApproval(pendingFrame({ approvalID: 'ap-x', parentType: 'thread' }));
+    expect(approvalsFor('chan1').map((a) => a.parentType)).toEqual(['channel', 'channel']);
   });
 
   it('sorts a parent’s requests by approvalID and isolates parents', () => {
@@ -185,6 +198,71 @@ describe('agent-approvals store', () => {
       settleApprovalLocally('ap1');
     });
     expect(result.current).toEqual([]);
+  });
+
+  it('usePendingApprovals lists every parent, soonest deadline first and no deadline last', () => {
+    const { result, unmount } = renderHook(() => usePendingApprovals());
+    expect(result.current).toEqual([]);
+    const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    act(() => {
+      onRunApproval(pendingFrame({ approvalID: 'ap-none-b' }));
+      onRunApproval(pendingFrame({ approvalID: 'ap-late', parentID: 'dm-1', deadline: at(9) }));
+      onRunApproval(pendingFrame({ approvalID: 'ap-none-a', parentID: 'dm-1' }));
+      onRunApproval(pendingFrame({ approvalID: 'ap-soon', parentID: 'chan2', deadline: at(1) }));
+      // Same deadline: approvalID breaks the tie.
+      onRunApproval(pendingFrame({ approvalID: 'ap-mid-b', deadline: at(5) }));
+      onRunApproval(pendingFrame({ approvalID: 'ap-mid-a', parentID: 'chan2', deadline: at(5) }));
+    });
+    expect(result.current.map((a) => a.approvalID)).toEqual([
+      'ap-soon',
+      'ap-mid-a',
+      'ap-mid-b',
+      'ap-late',
+      'ap-none-a',
+      'ap-none-b',
+    ]);
+    // Flattening never reorders the per-parent lists it reads.
+    expect(approvalsFor('chan1').map((a) => a.approvalID)).toEqual(['ap-mid-b', 'ap-none-b']);
+    unmount();
+  });
+
+  it('usePendingApprovals keeps its identity until the list itself changes', () => {
+    const { result, rerender, unmount } = renderHook(() => usePendingApprovals());
+    const { result: other, unmount: unmountOther } = renderHook(() => usePendingApprovals());
+    const empty = result.current;
+
+    // A publish that changes nothing (an empty reset) hands out a new map but
+    // the same empty list.
+    act(() => resetAgentApprovalsSessionState());
+    expect(result.current).toBe(empty);
+
+    act(() => {
+      onRunApproval(pendingFrame());
+      onRunApproval(pendingFrame({ approvalID: 'ap2', parentID: 'chan2' }));
+    });
+    const list = result.current;
+    expect(list).toHaveLength(2);
+    expect(list).not.toBe(empty);
+    expect(other.current).toBe(list); // every reader shares the one list
+    rerender();
+    expect(result.current).toBe(list);
+
+    // A new map holding the same cards keeps the list.
+    act(() => useAgentApprovalsStore.setState((s) => ({ approvalsByParent: { ...s.approvalsByParent } })));
+    expect(result.current).toBe(list);
+
+    // A beat on one card is a change: the list is rebuilt.
+    act(() => onRunApproval(pendingFrame({ summary: 'v2' })));
+    expect(result.current).not.toBe(list);
+    expect(result.current.find((a) => a.approvalID === 'ap1')?.summary).toBe('v2');
+
+    // So is a card leaving, even with the same length elsewhere.
+    const beforeSettle = result.current;
+    act(() => settleApprovalLocally('ap2'));
+    expect(result.current).not.toBe(beforeSettle);
+    expect(result.current.map((a) => a.approvalID)).toEqual(['ap1']);
+    unmount();
+    unmountOther();
   });
 
   it('resetAgentApprovalsSessionState clears every parent', () => {

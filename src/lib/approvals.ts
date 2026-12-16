@@ -1,4 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/lib/api';
+import { slugify } from '@/lib/format';
+import { queryKeys } from '@/lib/query-keys';
 import { settleApprovalLocally } from '@/stores/agent-approvals';
 
 // The single place a human approval decision is sent.
@@ -40,4 +43,18 @@ export async function decideApproval(d: ApprovalDecision): Promise<boolean> {
   }
   settleApprovalLocally(d.approvalID);
   return true;
+}
+
+// approvalDeepLink is where an approval's card lives: the conversation, or
+// the channel by its slug from the cached channel list. A cache miss gives no
+// link rather than a broken one.
+export function approvalDeepLink(
+  queryClient: QueryClient,
+  parentID: string,
+  parentType: 'channel' | 'conversation',
+): string {
+  if (parentType === 'conversation') return `/conversation/${parentID}`;
+  const chans = queryClient.getQueryData<{ channelID: string; channelName: string }[]>(queryKeys.userChannels());
+  const ch = chans?.find((c) => c.channelID === parentID);
+  return ch ? `/channel/${slugify(ch.channelName)}` : '';
 }

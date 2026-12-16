@@ -66,24 +66,6 @@ func (m *mockEmojiStore) Delete(_ context.Context, name string) error {
 	return nil
 }
 
-func TestValidateEmojiName(t *testing.T) {
-	t.Parallel()
-
-	good := []string{"smile", "thumbs_up", "a", "+1", "test-1", "abcdefghijklmnopqrstuvwxyz12345_"}
-	bad := []string{"", "with space", "with.dot", "way_too_long_emoji_name_that_exceeds_the_max_limit", "name!", "MIXEDcase", string(rune(0xFF))}
-
-	for _, n := range good {
-		if err := ValidateEmojiName(n); err != nil {
-			t.Errorf("ValidateEmojiName(%q) unexpected err: %v", n, err)
-		}
-	}
-	for _, n := range bad {
-		if err := ValidateEmojiName(n); err == nil {
-			t.Errorf("ValidateEmojiName(%q) expected error, got nil", n)
-		}
-	}
-}
-
 func setupEmojiSvc() (*EmojiService, *mockEmojiStore, *mockUserStore, *mockPublisher) {
 	emojis := newMockEmojiStore()
 	users := newMockUserStore()

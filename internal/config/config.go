@@ -37,6 +37,10 @@ type Config struct {
 	// channels. SSO users carry no password hash, so this can't log them in.
 	// Set only in docker-compose.dev.yml.
 	GuestLoginAnyRole bool `env:"GUEST_LOGIN_ANY_ROLE"`
+	// GuestPasswordExpiry clears the password of a guest not seen for this
+	// long, checked daily (GUEST_PASSWORD_EXPIRY, default 720h = 30 days).
+	// The account stays; "Forgot your password?" sets a new one.
+	GuestPasswordExpiry time.Duration `env:"GUEST_PASSWORD_EXPIRY" envDefault:"720h"`
 
 	// DynamoDB
 	AWSRegion        string `env:"AWS_REGION" envDefault:"us-east-1"`
@@ -337,6 +341,9 @@ func Load() (*Config, error) {
 	}
 	if c.MSTenantID != "" && (c.MSClientID == "" || c.MSClientSecret == "") {
 		return nil, fmt.Errorf("MS_TENANT_ID is set but no client credentials are available (set MS_CLIENT_ID/MS_CLIENT_SECRET or OIDC_CLIENT_ID/OIDC_CLIENT_SECRET)")
+	}
+	if c.GuestPasswordExpiry <= 0 {
+		return nil, fmt.Errorf("invalid GUEST_PASSWORD_EXPIRY %s: must be a positive duration", c.GuestPasswordExpiry)
 	}
 	if c.MSProfileSyncInterval <= 0 {
 		return nil, fmt.Errorf("invalid MS_PROFILE_SYNC_INTERVAL %s: must be a positive duration", c.MSProfileSyncInterval)

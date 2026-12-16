@@ -17,7 +17,10 @@ export interface PendingApproval {
   runID: string;
   agentID: string;
   invokerID: string;
+  // The agent's display name, when the frame carried one.
+  agentName?: string;
   parentID: string;
+  parentType: 'channel' | 'conversation';
   // The message that invoked the run. Only used to ack desktop delivery so the
   // deferred mobile push stands down — never as a dedup key, since every gate
   // in a run shares it.
@@ -106,7 +109,9 @@ function ingest(p: RunApprovalPayload): boolean {
     runID: p.runID,
     agentID: p.agentID ?? '',
     invokerID: p.invokerID ?? '',
+    agentName: p.agentName || undefined,
     parentID: p.parentID,
+    parentType: p.parentType === 'conversation' ? 'conversation' : 'channel',
     messageID: p.messageID,
     summary: p.summary ?? '',
     risk: p.risk,
@@ -156,6 +161,32 @@ const EMPTY: PendingApproval[] = [];
 // useAgentApprovalsFor subscribes to one parent's pending approvals.
 export function useAgentApprovalsFor(parentID: string): PendingApproval[] {
   return useAgentApprovalsStore((s) => s.approvalsByParent[parentID] ?? EMPTY);
+}
+
+// selectAllPending flattens every parent's pending approvals, soonest
+// deadline first (no deadline last), for surfaces that show them app-wide.
+function selectAllPending(byParent: Record<string, PendingApproval[]>): PendingApproval[] {
+  const all = Object.values(byParent).flat();
+  const due = (a: PendingApproval) => (a.deadline ? Date.parse(a.deadline) : Number.POSITIVE_INFINITY);
+  return all.sort((a, b) => due(a) - due(b) || a.approvalID.localeCompare(b.approvalID));
+}
+
+let lastByParent: Record<string, PendingApproval[]> | null = null;
+let lastAll: PendingApproval[] = EMPTY;
+
+// usePendingApprovals subscribes to every pending approval, in every parent.
+// The list keeps its identity while its contents are unchanged: publish hands
+// out a new map on every beat (a reload that changed nothing included), and
+// that alone must not re-render the surfaces reading the list.
+export function usePendingApprovals(): PendingApproval[] {
+  return useAgentApprovalsStore((s) => {
+    if (s.approvalsByParent !== lastByParent) {
+      lastByParent = s.approvalsByParent;
+      const next = selectAllPending(s.approvalsByParent);
+      if (next.length !== lastAll.length || next.some((e, i) => e !== lastAll[i])) lastAll = next;
+    }
+    return lastAll;
+  });
 }
 
 // resetAgentApprovalsSessionState clears everything (logout / tests).

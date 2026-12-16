@@ -102,6 +102,27 @@ func TestUpsertEmojiErrors(t *testing.T) {
 	}
 }
 
+// Regression: an upload can't take a standard emoji's name, but an import
+// could. The imported emoji then stood in for the standard one everywhere
+// :name: is drawn. A chat app older than the emoji set may well have a custom
+// :goose:.
+func TestUpsertEmojiRefusesStandardNames(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	for _, name := range []string{"smile", "thumbsup", "goose", "skin-tone-2"} {
+		_, err := e.im.UpsertEmoji(ctx, EmojiSpec{Name: name, CreatedBy: "u1", CreatedAt: t0}, pngOf(t, 8, 8))
+		if !errors.Is(err, ErrInvalidSpec) || !strings.Contains(err.Error(), "standard emoji") {
+			t.Errorf("%s: want ErrInvalidSpec naming the standard emoji, got %v", name, err)
+		}
+		if _, err := store.NewEmojiStore(e.db).GetByName(ctx, name); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("%s: stored anyway (%v)", name, err)
+		}
+	}
+	if len(e.objects.objects) != 0 {
+		t.Fatalf("no image may be kept: %v", e.objects.objects)
+	}
+}
+
 // hiddenGets answers every GetItem with "not found", so a write races an
 // emoji that already exists.
 type hiddenGets struct{ store.DynamoAPI }

@@ -16,6 +16,7 @@ func TestWiredReportsMissingDependencies(t *testing.T) {
 		missing   string
 	}{
 		{"auth service", &AuthService{}, "password reset store"},
+		{"auth service", &AuthService{}, "guest password expiry"},
 		{"user service", &UserService{}, "reminder canceller"},
 		{"user service", &UserService{}, "people ranking"},
 		{"user service", &UserService{}, "session revoke queue"},

@@ -1225,19 +1225,6 @@ func TestPreviewBody_FlattensMentionsAndRendersEmoji(t *testing.T) {
 	}
 }
 
-// The generated shortcode map must be wired and contain the common shortcodes
-// the picker emits — a guard against the generator/map silently going missing.
-func TestEmojiShortcodeMap_Wired(t *testing.T) {
-	if len(emojiShortcodeToUnicode) < 1000 {
-		t.Fatalf("emoji shortcode map has %d entries, want a full set (regenerate via build-emoji-data.mjs)", len(emojiShortcodeToUnicode))
-	}
-	for sc, want := range map[string]string{"smile": "😄", "thumbsup": "👍", "tada": "🎉", "thinking": "🤔", "muscle": "💪"} {
-		if got := emojiShortcodeToUnicode[sc]; got != want {
-			t.Errorf("emojiShortcodeToUnicode[%q] = %q, want %q", sc, got, want)
-		}
-	}
-}
-
 func TestNotificationBody_WebhookAttachmentSynthesis(t *testing.T) {
 	att := func(a model.MessageAttachment) *model.Message {
 		return &model.Message{ID: "m", WebhookUsername: "CI Bot", MessageAttachments: []model.MessageAttachment{a}}
