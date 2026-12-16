@@ -1515,3 +1515,7 @@ func TestHtaskCovClose(t *testing.T) {
 		t.Fatalf("state = %v", tj["state"])
 	}
 }
+
+func (f *htaskCovMessages) SendAsAgentRunLayout(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ service.AgentLayout, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}

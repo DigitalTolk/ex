@@ -1153,3 +1153,7 @@ func TestCodingTaskService_LegacyChannelRenameFailureKeepsWorking(t *testing.T) 
 		t.Fatalf("the old name must survive a failed rename, got %q", res.Channel.Slug)
 	}
 }
+
+func (f *fakeTaskMessages) SendAsAgentRunLayout(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ service.AgentLayout, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}

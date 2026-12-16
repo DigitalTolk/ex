@@ -186,6 +186,9 @@ type orchestratorRunStore interface {
 // context bundle.
 type orchestratorMessages interface {
 	SendAsAgentRun(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, attachmentIDs ...string) (*model.Message, error)
+	// SendAsAgentRunLayout is SendAsAgentRun with blocks and cards
+	// (post_message's blocks and cards).
+	SendAsAgentRunLayout(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, layout service.AgentLayout, attachmentIDs ...string) (*model.Message, error)
 	SetMachineReaction(ctx context.Context, actorID, watchedFor, parentID, parentType, msgID, state string) error
 	ListThreadMessages(ctx context.Context, userID, parentID, parentType, threadRootID string) ([]*model.Message, error)
 	// ThreadWindowMessages is the BOUNDED thread read the context window uses.

@@ -2673,3 +2673,7 @@ func TestOrchCov_RegisterRunnerNotifiesOwner(t *testing.T) {
 		t.Fatalf("registration not saved with its install: %+v", live)
 	}
 }
+
+func (f *orchCovMsgs) SendAsAgentRunLayout(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, _ service.AgentLayout, attachmentIDs ...string) (*model.Message, error) {
+	return f.SendAsAgentRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, runID, attachmentIDs...)
+}
