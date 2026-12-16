@@ -19,7 +19,7 @@ func clearEnv(t *testing.T) {
 		"BASE_URL", "ONESIGNAL_APP_ID", "ONESIGNAL_REST_API_KEY",
 		"SENTRY_FRONTEND_DSN", "SENTRY_FRONTEND_TRACES_SAMPLE_RATE",
 		"SENTRY_FRONTEND_REPLAY_SESSION_SAMPLE_RATE", "SENTRY_FRONTEND_REPLAY_ERROR_SAMPLE_RATE",
-		"ACCESS_LOG_ENABLED",
+		"ACCESS_LOG_ENABLED", "GUEST_PASSWORD_EXPIRY",
 		"MS_TENANT_ID", "MS_CLIENT_ID", "MS_CLIENT_SECRET", "MS_PROFILE_SYNC_INTERVAL", "MS_STATUS_SYNC_INTERVAL",
 		"USERGROUP_ENTRA_PARENT_GROUP", "USERGROUP_SYNC_INTERVAL",
 		"MS_TOKEN_KEY", "MS_SHAREPOINT_HOSTS",
@@ -733,6 +733,42 @@ func TestLoadBedrockInferenceProfiles(t *testing.T) {
 			_, err := Load()
 			if err == nil || !strings.Contains(err.Error(), "invalid BEDROCK_INFERENCE_PROFILES") {
 				t.Fatalf("Load() error = %v, want it to name BEDROCK_INFERENCE_PROFILES", err)
+			}
+		})
+	}
+}
+
+func TestLoadGuestPasswordExpiry(t *testing.T) {
+	t.Run("default 30 days", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("ENV", "development")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.GuestPasswordExpiry != 720*time.Hour {
+			t.Errorf("GuestPasswordExpiry = %v, want 720h", cfg.GuestPasswordExpiry)
+		}
+	})
+	t.Run("custom", func(t *testing.T) {
+		clearEnv(t)
+		t.Setenv("ENV", "development")
+		t.Setenv("GUEST_PASSWORD_EXPIRY", "2160h")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if cfg.GuestPasswordExpiry != 2160*time.Hour {
+			t.Errorf("GuestPasswordExpiry = %v, want 2160h", cfg.GuestPasswordExpiry)
+		}
+	})
+	for _, bad := range []string{"abc", "-1h", "0"} {
+		t.Run("rejects "+bad, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("ENV", "development")
+			t.Setenv("GUEST_PASSWORD_EXPIRY", bad)
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load with GUEST_PASSWORD_EXPIRY=%q should fail", bad)
 			}
 		})
 	}

@@ -25,17 +25,20 @@ export default function AiHubLayout() {
   }, [pathname, tabs.length]);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="ai-hub">
+      {/* The line under the tabs is an inset shadow, not a border: the strip
+          scrolls, and a tab pulled down over a border (-mb-px) stuck out of
+          it, so the strip scrolled a pixel and cut the open tab's underline. */}
       <nav
         ref={stripRef}
         aria-label="AI sections"
-        className="mx-auto flex w-full max-w-4xl shrink-0 gap-1 overflow-x-auto border-b border-border px-4 pt-2 sm:px-6"
+        className="mx-auto flex w-full max-w-4xl shrink-0 gap-1 overflow-x-auto px-4 pt-2 shadow-[inset_0_-1px_0_var(--color-border)] sm:px-6"
       >
         {tabs.map(({ to, label, Icon }) => (
           <NavLink
             key={to}
             to={to}
             className={({ isActive }) =>
-              `-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${
+              `inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${
                 isActive
                   ? 'border-primary font-semibold text-foreground'
                   : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'

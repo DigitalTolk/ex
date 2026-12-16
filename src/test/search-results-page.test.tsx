@@ -155,8 +155,11 @@ describe('SearchResultsPage', () => {
 
     wrap(['/search?q=design']);
 
+    // The pills on a phone have no line under them; wider, the line is an
+    // inset shadow (a border would let -mb-px tabs poke out of the strip).
     const tablist = screen.getByRole('tablist');
-    expect(tablist).toHaveClass('overflow-x-auto', 'max-md:border-b-0');
+    expect(tablist).toHaveClass('overflow-x-auto', 'md:shadow-[inset_0_-1px_0_var(--color-border)]');
+    expect(tablist.className).not.toMatch(/(^|\s)border-b(\s|$)/);
     expect(screen.getByRole('tab', { name: /all/i })).toHaveClass('shrink-0', 'rounded-full', 'md:rounded-none');
   });
 

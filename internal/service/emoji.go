@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +19,7 @@ import (
 
 	"github.com/DigitalTolk/ex/internal/apperr"
 	"github.com/DigitalTolk/ex/internal/events"
+	"github.com/DigitalTolk/ex/internal/limits"
 	"github.com/DigitalTolk/ex/internal/model"
 	"github.com/DigitalTolk/ex/internal/picture"
 	"github.com/DigitalTolk/ex/internal/pubsub"
@@ -206,28 +206,14 @@ func (s *EmojiService) FrequentEmojis(ctx context.Context, userID string, limit 
 	return out, nil
 }
 
-var emojiNameRE = regexp.MustCompile(`^[a-z0-9_+-]{1,32}$`)
-
-// ValidateName returns an error if name is not a valid emoji shortcode.
-func ValidateEmojiName(name string) error {
-	if !emojiNameRE.MatchString(name) {
-		return apperr.Invalid("emoji name must be 1-32 chars of [a-z0-9_+-]")
-	}
-	return nil
-}
-
 // Create stores a new custom emoji and publishes a global event so connected
 // clients can refresh their emoji catalog. The client supplies only the
 // server-issued upload key; the URL is derived server-side so arbitrary or
 // expired client URLs are never persisted.
 func (s *EmojiService) Create(ctx context.Context, userID, name, imageKey string, gettingWorkDone bool) (*model.CustomEmoji, error) {
-	if err := ValidateEmojiName(name); err != nil {
+	// The shortcode grammar, and not a standard emoji's name.
+	if err := limits.ValidateEmojiName(name); err != nil {
 		return nil, err
-	}
-	// A custom emoji named like a standard one would stand in for it
-	// everywhere :name: is drawn (custom emojis are looked up first).
-	if _, standard := emojiShortcodeToUnicode[name]; standard {
-		return nil, apperr.Reject(apperr.ErrAlreadyExists, ":%s: is already a standard emoji. Pick another name.", name)
 	}
 	if imageKey == "" {
 		return nil, apperr.Invalid("emoji: imageKey is required")

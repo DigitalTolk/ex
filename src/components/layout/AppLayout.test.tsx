@@ -75,6 +75,10 @@ vi.mock('@/components/NotificationPermissionBanner', () => ({
   NotificationPermissionBanner: () => <div data-testid="notification-permission-banner" />,
 }));
 
+vi.mock('@/components/chat/PendingApprovalsBar', () => ({
+  PendingApprovalsBar: () => <div data-testid="pending-approvals-bar" />,
+}));
+
 function renderLayout(children: React.ReactNode = <div>Main content</div>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -227,13 +231,14 @@ describe('AppLayout', () => {
     expect(main).toHaveClass('min-h-0', 'overflow-hidden');
   });
 
-  it('renders reload and notification banners directly below the app header', () => {
+  it('renders reload, notification and pending-approval banners directly below the app header', () => {
     renderLayout();
     const header = screen.getByTestId('app-shell-header');
     const bannerBlock = header.parentElement!.nextElementSibling as HTMLElement;
     expect(bannerBlock).toHaveAttribute('data-testid', 'app-layout-banners');
     expect(bannerBlock).toContainElement(screen.getByTestId('update-banner'));
     expect(bannerBlock).toContainElement(screen.getByTestId('notification-permission-banner'));
+    expect(bannerBlock).toContainElement(screen.getByTestId('pending-approvals-bar'));
     expect(bannerBlock.nextElementSibling?.querySelector('main')).toBeInTheDocument();
   });
 

@@ -456,7 +456,7 @@ func TestOrchestrator_TaskThreadReplyResumesTaskRun(t *testing.T) {
 		t.Fatalf("task runs must not carry the 2h ceiling: hard deadline %v", claimed.HardDeadline.Sub(*fx.now))
 	}
 	if len(claimed.ConnectorSlugs) != 0 {
-		t.Fatalf("no connector registry → no auto-attach, got %v", claimed.ConnectorSlugs)
+		t.Fatalf("a task run carries no connector it was not given, got %v", claimed.ConnectorSlugs)
 	}
 	if !strings.Contains(as[0].ContextBundle, "# Coding task") || !strings.Contains(as[0].ContextBundle, "Repo (frontend): dt/booking-portal-frontend") {
 		t.Fatalf("bundle must carry the task section with repos:\n%s", as[0].ContextBundle)
@@ -576,7 +576,7 @@ func TestOrchestrator_ProjectsIndexInBundle(t *testing.T) {
 	})
 	run := fx.startRun(t) // a plain gg run
 	bundle, _ := fx.orch.buildBundle(context.Background(), run)
-	if !strings.Contains(bundle, "# Known coding projects") || !strings.Contains(bundle, "CliffHub: dtolk/internal-tools/cliffhub-2-backend (backend), dtolk/internal-tools/cliffhub-2-frontend (frontend)") {
+	if !strings.Contains(bundle, "# Projects (from CliffHub") || !strings.Contains(bundle, "CliffHub: dtolk/internal-tools/cliffhub-2-backend (backend), dtolk/internal-tools/cliffhub-2-frontend (frontend)") {
 		t.Fatalf("plain runs must see the projects index:\n%s", bundle)
 	}
 }

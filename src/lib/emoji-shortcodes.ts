@@ -286,8 +286,14 @@ export function isEmojiOnlyMessage(body: string, customEmoji?: Record<string, st
 // ("jumbomoji") when the whole message is emoji-only. Lives here (not in
 // markdown.tsx) so both the legacy and hast render paths can import it
 // without forming a markdown ↔ markdown-hast import cycle.
+//
+// A large emoji is alone on its line, so the line is as tall as the emoji's
+// own line-height. `leading-[1.2]` makes that tall enough for the emoji's text
+// box (the font's ascent and descent, about 1.2em): with `leading-none` it
+// reached a few pixels below the message row, and a short chat ending in an
+// emoji-only message could be scrolled.
 export function emojiGlyphClass(large: boolean | undefined): string {
-  return large ? 'text-[2.8em] leading-none align-middle' : 'text-[1.4em] leading-none align-middle';
+  return large ? 'text-[2.8em] leading-[1.2] align-middle' : 'text-[1.4em] leading-none align-middle';
 }
 export function emojiImageClass(large: boolean | undefined): string {
   return large

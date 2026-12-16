@@ -433,6 +433,33 @@ describe('MarkdownEditor handle + keymap branches', () => {
     expect(ref.current!.getMarkdown()).toBe('hi :');
   });
 
+  // An emoji never reaches below its line. The glyph's text box is taller
+  // than the glyph (its font's ascent and descent at 1.2em), and hung from the
+  // line's middle it reached below the line. Chromium counts that as overflow:
+  // on a 2x screen a one-line composer was a pixel taller than its scroll box
+  // and scrolled when `:)` turned into 🙂, flashing the macOS scrollbar. Only
+  // the bottom edge matters: overflow above the first line can't be scrolled to.
+  it('keeps an emoji above the bottom of its line, so the composer has nothing to scroll', async () => {
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+    const { screen } = await mount({ customEmojiMap: () => ({ party_parrot: pixel }) });
+    const input = screen.getByLabelText('Message input').element() as HTMLElement;
+    await userEvent.click(input);
+    await userEvent.keyboard('hey :) :party_parrot: ');
+    await expect.poll(() => input.querySelector('.cm-emoji-glyph')?.textContent).toBe('🙂');
+    await expect.poll(() => input.querySelector('img.cm-emoji-img')).not.toBeNull();
+
+    const lineEl = input.querySelector('.cm-line')!;
+    const line = lineEl.getBoundingClientRect();
+    // As tall as a line of plain text: the emoji never makes a line jump.
+    expect(line.height).toBe(parseFloat(getComputedStyle(lineEl).lineHeight));
+    const glyphText = document.createRange();
+    glyphText.selectNodeContents(input.querySelector('.cm-emoji-glyph')!);
+    const boxes = [...glyphText.getClientRects(), input.querySelector('img.cm-emoji-img')!.getBoundingClientRect()];
+    for (const box of boxes) expect(box.bottom).toBeLessThanOrEqual(line.bottom);
+    const scroller = input.closest('.cm-scroller') as HTMLElement;
+    expect(scroller.scrollHeight).toBe(scroller.clientHeight);
+  });
+
   // Two characters open the emoji popup; once open, backspacing a typo keeps
   // it open down to one, and it closes on the bare colon.
   it('keeps the emoji popup open while backspacing', async () => {

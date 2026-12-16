@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -199,25 +200,64 @@ func TestUps_ProjectsIndexMarksNoAccess(t *testing.T) {
 		{Key: "gone", Name: "Gone", Archived: true, Repos: []model.ProjectRepo{{Path: "dt/gone", Role: "backend"}}},
 	}
 	denied := func(p *model.CodingProject) bool { return p.Key == "acme" }
-	out := renderProjectsIndex(projects, denied)
-	lines := map[string]string{}
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "- ") {
-			lines[strings.SplitN(l[2:], ":", 2)[0]] = l
+	out := renderProjectsIndex(projects, denied, projectsIndexLimit)
+	for _, want := range []string{
+		"# Projects (from CliffHub",
+		"Look a product up HERE before searching GitLab",
+		"(no access) means the requester isn't on its access list: don't look into it or call create_coding_task",
+		"- Acme (no access): dt/acme (backend)\n",
+		"- Open: dt/open (frontend)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("index lacks %q:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(lines["Acme"], "- Acme: dt/acme (backend) | NO ACCESS: the requester is not on this project's access list") ||
-		!strings.Contains(lines["Acme"], "Don't call create_coding_task for it") {
-		t.Fatalf("a denied project must carry the NO ACCESS marker:\n%s", out)
-	}
-	if lines["Open"] != "- Open: dt/open (frontend)" {
-		t.Fatalf("an allowed project renders plain, got %q", lines["Open"])
-	}
-	if _, ok := lines["Gone"]; ok || strings.Contains(out, "dt/gone") {
+	if strings.Contains(out, "dt/gone") || strings.Contains(out, "Gone") {
 		t.Fatalf("an archived project must never be indexed:\n%s", out)
 	}
-	if plain := renderProjectsIndex(projects, nil); strings.Contains(plain, "NO ACCESS") || !strings.Contains(plain, "- Acme: dt/acme (backend)\n") {
+	if plain := renderProjectsIndex(projects, nil, projectsIndexLimit); strings.Contains(plain, "- Acme (no access)") || !strings.Contains(plain, "- Acme: dt/acme (backend)\n") {
 		t.Fatalf("without an access list nothing is marked:\n%s", plain)
+	}
+	only := []*model.CodingProject{projects[2]}
+	if got := renderProjectsIndex(only, nil, projectsIndexLimit); got != "" {
+		t.Fatalf("only archived projects must render nothing, got %q", got)
+	}
+}
+
+// A long list is never dropped: a row carries its repos only while every
+// later project can still be named, and what doesn't fit at all is counted.
+func TestUps_ProjectsIndexFitsTheLimit(t *testing.T) {
+	var projects []*model.CodingProject
+	for i := 0; i < 60; i++ {
+		projects = append(projects, &model.CodingProject{
+			Key: fmt.Sprintf("p%02d", i), Name: fmt.Sprintf("Product %02d", i),
+			Repos: []model.ProjectRepo{
+				{Path: fmt.Sprintf("dtolk/internal-tools/product-%02d-frontend", i), Role: "frontend"},
+				{Path: fmt.Sprintf("dtolk/internal-tools/product-%02d-backend", i), Role: "backend"},
+			},
+		})
+	}
+	denied := func(*model.CodingProject) bool { return true }
+
+	out := renderProjectsIndex(projects, denied, projectsIndexLimit)
+	if len(out) > projectsIndexLimit {
+		t.Fatalf("index is %d bytes, over the %d limit", len(out), projectsIndexLimit)
+	}
+	if !strings.Contains(out, "- Product 00 (no access): dtolk/internal-tools/product-00-frontend (frontend)") {
+		t.Fatalf("the first rows carry their repos:\n%s", out)
+	}
+	if !strings.Contains(out, "- Product 59 (no access)\n") {
+		t.Fatalf("a later project is still named with its access mark:\n%s", out)
+	}
+
+	tight := renderProjectsIndex(projects, denied, 1200)
+	if len(tight) > 1200 {
+		t.Fatalf("tight index is %d bytes, over 1200", len(tight))
+	}
+	// Too tight to name them all: names come before repos, the rest counted.
+	if !strings.Contains(tight, "- Product 00 (no access)\n") || strings.Contains(tight, "product-00-frontend") ||
+		!strings.Contains(tight, " more, not listed here\n") {
+		t.Fatalf("what doesn't fit is counted:\n%s", tight)
 	}
 }
 
@@ -229,7 +269,7 @@ func TestUps_ProjectsIndexBundleDevAccess(t *testing.T) {
 		_ = fx.tasks.CreateProject(ctx, &model.CodingProject{Key: "open", Name: "Open", Repos: []model.ProjectRepo{{Path: "dt/open", Role: "frontend"}}})
 		up.denied["booking-portal/u-alice"] = true
 		bundle, _ := fx.orch.buildBundle(ctx, fx.startRun(t))
-		if !strings.Contains(bundle, "- Booking Portal: dt/booking-portal-frontend (frontend) | NO ACCESS") {
+		if !strings.Contains(bundle, "- Booking Portal (no access): dt/booking-portal-frontend (frontend)\n") {
 			t.Fatalf("the denied project must be marked in the bundle:\n%s", bundle)
 		}
 		if !strings.Contains(bundle, "- Open: dt/open (frontend)\n") {
@@ -244,7 +284,7 @@ func TestUps_ProjectsIndexBundleDevAccess(t *testing.T) {
 		ghost := *run
 		ghost.InvokerID = "u-ghost"
 		bundle, _ := fx.orch.buildBundle(ctx, &ghost)
-		if !strings.Contains(bundle, "- Booking Portal: dt/booking-portal-frontend (frontend)\n") || strings.Contains(bundle, "NO ACCESS") {
+		if !strings.Contains(bundle, "- Booking Portal: dt/booking-portal-frontend (frontend)\n") || strings.Contains(bundle, "(no access):") {
 			t.Fatalf("without a known requester the index renders unmarked:\n%s", bundle)
 		}
 	})
@@ -253,7 +293,7 @@ func TestUps_ProjectsIndexBundleDevAccess(t *testing.T) {
 		fx, _, _ := upsDevAccessFixture(t)
 		fx.orch.SetDevAccess(nil)
 		bundle, _ := fx.orch.buildBundle(ctx, fx.startRun(t))
-		if !strings.Contains(bundle, "- Booking Portal: dt/booking-portal-frontend (frontend)\n") || strings.Contains(bundle, "NO ACCESS") {
+		if !strings.Contains(bundle, "- Booking Portal: dt/booking-portal-frontend (frontend)\n") || strings.Contains(bundle, "(no access):") {
 			t.Fatalf("without an access check the index renders unmarked:\n%s", bundle)
 		}
 	})

@@ -3,8 +3,10 @@ package handler
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -16,8 +18,8 @@ import (
 
 // MattermostHandler is the Mattermost-compatible REST API (/api/v4): the calls
 // an integration written against Mattermost makes to open an incident channel,
-// add people to it, post, and message someone directly, authenticated with a
-// bot's access token. Requests and answers keep Mattermost's wire format — its
+// add people to it, post (with files), and message someone directly,
+// authenticated with a bot's access token. Requests and answers keep Mattermost's wire format — its
 // field names, millisecond timestamps, status codes and error body — so such
 // an integration only changes its base URL and token.
 type MattermostHandler struct {
@@ -43,6 +45,11 @@ const (
 	mmErrNoChannel     = "app.channel.get.existing.app_error"
 	mmErrArchived      = "api.post.create_post.can_not_post_to_deleted.error"
 	mmErrDeactivated   = "api.channel.add_user.to.channel.failed.deleted.app_error"
+	mmErrUploadRead    = "api.file.upload_file.read_request.app_error"
+	mmErrUploadChannel = "api.file.upload_file.multiple_channel_ids.app_error"
+	mmErrUploadCount   = "api.file.upload_file.incorrect_number_of_files.app_error"
+	mmErrUploadSize    = "api.file.upload_file.too_large_detailed.app_error"
+	mmErrUploadOff     = "api.file.attachments.disabled.app_error"
 )
 
 // mmError is Mattermost's error body.
@@ -267,6 +274,7 @@ type mmPost struct {
 	Type          string         `json:"type"`
 	Props         map[string]any `json:"props"`
 	Hashtags      string         `json:"hashtags"`
+	FileIDs       []string       `json:"file_ids,omitempty"`
 	PendingPostID string         `json:"pending_post_id"`
 	ReplyCount    int64          `json:"reply_count"`
 	Metadata      map[string]any `json:"metadata"`
@@ -400,13 +408,15 @@ func (h *MattermostHandler) AddChannelMember(w http.ResponseWriter, r *http.Requ
 }
 
 // CreatePost answers POST /api/v4/posts: to a channel the bot is a member of,
-// or a direct channel it opened; root_id makes it a thread reply.
+// or a direct channel it opened; root_id makes it a thread reply, file_ids
+// attach files the bot uploaded.
 func (h *MattermostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ChannelID     string `json:"channel_id"`
-		Message       string `json:"message"`
-		RootID        string `json:"root_id"`
-		PendingPostID string `json:"pending_post_id"`
+		ChannelID     string   `json:"channel_id"`
+		Message       string   `json:"message"`
+		RootID        string   `json:"root_id"`
+		FileIDs       []string `json:"file_ids"`
+		PendingPostID string   `json:"pending_post_id"`
 	}
 	if err := readMMJSON(r, &body); err != nil {
 		writeMMError(w, r, http.StatusBadRequest, mmErrBody, "Invalid or missing post in request body.")
@@ -416,7 +426,7 @@ func (h *MattermostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		writeMMError(w, r, http.StatusBadRequest, mmErrParam, "Invalid channel_id parameter.")
 		return
 	}
-	msg, err := h.mm.CreatePost(r.Context(), middleware.UserIDFromContext(r.Context()), body.ChannelID, body.Message, body.RootID)
+	msg, err := h.mm.CreatePost(r.Context(), middleware.UserIDFromContext(r.Context()), body.ChannelID, body.Message, body.RootID, body.FileIDs)
 	if err != nil {
 		writeMMServiceError(w, r, err, mmErrNoChannel)
 		return
@@ -430,7 +440,137 @@ func (h *MattermostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		RootID:        body.RootID,
 		Message:       body.Message,
 		Props:         map[string]any{},
+		FileIDs:       msg.AttachmentIDs,
 		PendingPostID: body.PendingPostID,
 		Metadata:      map[string]any{},
 	})
+}
+
+// mmFileInfo is Mattermost's FileInfo.
+type mmFileInfo struct {
+	ID        string `json:"id"`
+	UserID    string `json:"user_id"`
+	ChannelID string `json:"channel_id"`
+	CreateAt  int64  `json:"create_at"`
+	UpdateAt  int64  `json:"update_at"`
+	DeleteAt  int64  `json:"delete_at"`
+	Name      string `json:"name"`
+	Extension string `json:"extension"`
+	Size      int64  `json:"size"`
+	MimeType  string `json:"mime_type"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+}
+
+// mmUploadMaxBody bounds an upload request: as many files as a post can carry,
+// each at the upload limit, and room for the form around them.
+const mmUploadMaxBody = service.MaxAttachmentsPerMessage*model.UploadMaxBytes + 1<<20
+
+// mmFormFieldMax bounds the value of an upload's form field (an id).
+const mmFormFieldMax = 1 << 10
+
+// UploadFile answers POST /api/v4/files: a multipart form of files and the
+// channel_id they are for (a form field before or after the files, or the
+// query). Each file is stored for the bot to post with file_ids. The files are
+// held until the whole form is read, since the channel may come last.
+func (h *MattermostHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, mmUploadMaxBody)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeMMUploadReadError(w, r, err)
+		return
+	}
+	channelID := r.URL.Query().Get("channel_id")
+	clientIDs := []string{}
+	var files []service.BotFile
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			writeMMUploadReadError(w, r, err)
+			return
+		}
+		if part.FileName() == "" {
+			v, err := io.ReadAll(io.LimitReader(part, mmFormFieldMax))
+			if err != nil {
+				writeMMUploadReadError(w, r, err)
+				return
+			}
+			switch part.FormName() {
+			case "channel_id":
+				if channelID != "" && channelID != string(v) {
+					writeMMError(w, r, http.StatusBadRequest, mmErrUploadChannel, "Unable to upload file(s). Multiple conflicting channel_ids.")
+					return
+				}
+				channelID = string(v)
+			case "client_ids":
+				clientIDs = append(clientIDs, string(v))
+			}
+			continue
+		}
+		if len(files) == service.MaxAttachmentsPerMessage {
+			writeMMError(w, r, http.StatusBadRequest, mmErrUploadCount, "Unable to upload files. Incorrect number of files specified.")
+			return
+		}
+		// One byte past the limit is enough for the size check to refuse it.
+		data, err := io.ReadAll(io.LimitReader(part, model.UploadMaxBytes+1))
+		if err != nil {
+			writeMMUploadReadError(w, r, err)
+			return
+		}
+		files = append(files, service.BotFile{Name: part.FileName(), Data: data})
+	}
+	if channelID == "" {
+		writeMMError(w, r, http.StatusBadRequest, mmErrParam, "Invalid channel_id parameter.")
+		return
+	}
+	if len(files) == 0 || len(clientIDs) > 0 && len(clientIDs) != len(files) {
+		writeMMError(w, r, http.StatusBadRequest, mmErrUploadCount, "Unable to upload files. Incorrect number of files specified.")
+		return
+	}
+	botID := middleware.UserIDFromContext(r.Context())
+	stored, err := h.mm.UploadFiles(r.Context(), botID, channelID, files)
+	switch {
+	case errors.Is(err, service.ErrUploadTooLarge):
+		writeMMError(w, r, http.StatusRequestEntityTooLarge, mmErrUploadSize, err.Error())
+		return
+	case errors.Is(err, service.ErrStorageNotConfigured):
+		writeMMError(w, r, http.StatusNotImplemented, mmErrUploadOff, "File attachments have been disabled on this server.")
+		return
+	case err != nil:
+		writeMMServiceError(w, r, err, mmErrNoChannel)
+		return
+	}
+	infos := make([]mmFileInfo, 0, len(stored))
+	for _, a := range stored {
+		infos = append(infos, mmFileInfo{
+			ID:        a.ID,
+			UserID:    a.CreatedBy,
+			ChannelID: channelID,
+			CreateAt:  millis(a.CreatedAt),
+			UpdateAt:  millis(a.CreatedAt),
+			Name:      a.Filename,
+			Extension: strings.TrimPrefix(strings.ToLower(path.Ext(a.Filename)), "."),
+			Size:      a.Size,
+			MimeType:  a.ContentType,
+			Width:     a.Width,
+			Height:    a.Height,
+		})
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		FileInfos []mmFileInfo `json:"file_infos"`
+		ClientIDs []string     `json:"client_ids"`
+	}{infos, clientIDs})
+}
+
+// writeMMUploadReadError answers an upload whose form can't be read: too
+// large, or not a multipart form.
+func writeMMUploadReadError(w http.ResponseWriter, r *http.Request, err error) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeMMError(w, r, http.StatusRequestEntityTooLarge, mmErrUploadSize, "Unable to upload file(s). The request is too large.")
+		return
+	}
+	writeMMError(w, r, http.StatusBadRequest, mmErrUploadRead, "Unable to upload file(s). Error reading or parsing request data.")
 }

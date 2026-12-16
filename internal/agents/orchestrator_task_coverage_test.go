@@ -6,8 +6,8 @@ package agents
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,22 +15,6 @@ import (
 	"github.com/DigitalTolk/ex/internal/model"
 	"github.com/DigitalTolk/ex/internal/service"
 )
-
-// otaskCovRegistry is a connectorRegistry with an injectable index/error, so
-// withTaskConnectors' InstalledIndex failure branch is reachable (the shared
-// stubConnectorRegistry never errors).
-type otaskCovRegistry struct {
-	idx []ConnectorIndexEntry
-	err error
-}
-
-func (r *otaskCovRegistry) KnownSlugs(context.Context) (map[string]bool, error) {
-	return map[string]bool{}, nil
-}
-
-func (r *otaskCovRegistry) InstalledIndex(context.Context, string) ([]ConnectorIndexEntry, error) {
-	return r.idx, r.err
-}
 
 // otaskCovSeed plants a task like seedTask but lets the caller mutate it
 // before it is stored (different requester/agent/state/thread).
@@ -188,33 +172,59 @@ func TestOtaskCov_DispatchTaskInvokeFailurePosted(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------- withTaskConnectors
+// ------------------------------------------------- GitLab off the connectors
 
-func TestOtaskCov_WithTaskConnectors(t *testing.T) {
-	fx := newOrchFixture(t)
+// dev does its GitLab work with git and glab on the requester's machine, so a
+// coding-task run no longer rides the gitlab connector: one the requester has
+// installed is not added to the run's picks, and a connector the reply picks
+// explicitly still attaches as on any run.
+func TestOtaskCov_TaskRunDoesNotAttachGitLab(t *testing.T) {
+	// One task run is live per task, so each reply gets its own fixture.
+	runFor := func(t *testing.T, body string) *model.Run {
+		t.Helper()
+		fx := newTaskFixture(t)
+		fx.seedTask(model.TaskStateAwaitingTest)
+		fx.orch.SetConnectorRegistry(&stubConnectorRegistry{
+			slugs: map[string]bool{"gitlab": true, "jira": true},
+			index: []ConnectorIndexEntry{
+				{Slug: "gitlab", AgentUse: model.ConnectorAgentUseAsk},
+				{Slug: "jira", AgentUse: model.ConnectorAgentUseAsk},
+			},
+		})
+		fx.orch.OnMessage(context.Background(), &model.Message{ID: "m-gl", ParentID: "chan1", ParentMessageID: "card1",
+			AuthorID: "u-alice", Body: body}, service.ParentChannel, nil)
+		runs := fx.runsByMode(model.RunModeTask)
+		if len(runs) != 1 {
+			t.Fatalf("expected one task run, got %d", len(runs))
+		}
+		return runs[0]
+	}
+
+	if got := runFor(t, "the tooltip clips now").ConnectorSlugs; len(got) != 0 {
+		t.Fatalf("a task run must not ride the installed gitlab connector: %v", got)
+	}
+	if got := runFor(t, "/jira check the ticket too").ConnectorSlugs; !slices.Equal(got, []string{"jira"}) {
+		t.Fatalf("an explicit pick still attaches, without gitlab: %v", got)
+	}
+}
+
+// The runner's TaskSpec names the team's GitLab host (AGENT_GIT_HOST, as
+// SetGitHost normalised it) so the agent clones and pushes there and git signs
+// in through glab for it.
+func TestOtaskCov_ClaimHandsGitHostToRunner(t *testing.T) {
+	fx := newTaskFixture(t)
+	fx.seedTask(model.TaskStateAwaitingTest)
+	fx.orch.SetGitHost("https://gitlab.example.com/")
 	ctx := context.Background()
 
-	// gitlab already picked → returned as-is, registry never consulted.
-	fx.orch.SetConnectorRegistry(&otaskCovRegistry{err: errors.New("boom")})
-	if got := fx.orch.withTaskConnectors(ctx, "u-alice", []string{"gitlab"}); len(got) != 1 || got[0] != "gitlab" {
-		t.Fatalf("already-picked gitlab must pass through, got %v", got)
+	fx.orch.OnMessage(ctx, &model.Message{ID: "m-gh", ParentID: "chan1", ParentMessageID: "card1", AuthorID: "u-alice",
+		Body: "please continue"}, service.ParentChannel, nil)
+	as, err := fx.orch.Claim(ctx, "u-alice", "r1", []string{model.HarnessClaude}, 1, 0)
+	if err != nil || len(as) != 1 {
+		t.Fatalf("claim: %v (%d)", err, len(as))
 	}
-	// InstalledIndex error → picks unchanged.
-	if got := fx.orch.withTaskConnectors(ctx, "u-alice", []string{"jira"}); len(got) != 1 || got[0] != "jira" {
-		t.Fatalf("index error must leave picks unchanged, got %v", got)
-	}
-
-	// gitlab installed → appended after the existing picks.
-	fx.orch.SetConnectorRegistry(&otaskCovRegistry{idx: []ConnectorIndexEntry{{Slug: "jira"}, {Slug: "gitlab"}}})
-	got := fx.orch.withTaskConnectors(ctx, "u-alice", []string{"jira"})
-	if len(got) != 2 || got[0] != "jira" || got[1] != "gitlab" {
-		t.Fatalf("installed gitlab must be appended, got %v", got)
-	}
-
-	// gitlab not installed → unchanged (nil stays nil).
-	fx.orch.SetConnectorRegistry(&otaskCovRegistry{idx: []ConnectorIndexEntry{{Slug: "jira"}}})
-	if got := fx.orch.withTaskConnectors(ctx, "u-alice", nil); got != nil {
-		t.Fatalf("uninstalled gitlab must change nothing, got %v", got)
+	if as[0].Task == nil || as[0].Task.ID != "t1" || as[0].Task.GitHost != "gitlab.example.com" {
+		t.Fatalf("the task spec must carry the git host: %+v", as[0].Task)
 	}
 }
 
@@ -323,9 +333,15 @@ func TestOtaskCov_TaskSpecAndSectionRendering(t *testing.T) {
 		},
 	}
 
-	spec := taskSpecOf(task)
+	spec := taskSpecOf(task, "gitlab.example.com")
 	if spec.TestURL != "http://localhost:3000/leaves" || !spec.SignedOff || spec.RunnerID != "r1" {
 		t.Fatalf("spec wrong: %+v", spec)
+	}
+	if spec.GitHost != "gitlab.example.com" {
+		t.Fatalf("spec must carry the git host, got %q", spec.GitHost)
+	}
+	if bare := taskSpecOf(task, ""); bare.GitHost != "" || bare.ID != "t9" {
+		t.Fatalf("no git host configured must leave it empty: %+v", bare)
 	}
 	if len(spec.Repos) != 1 || spec.Repos[0].MRURL != "https://gl/-/merge_requests/1" {
 		t.Fatalf("spec repos wrong: %+v", spec.Repos)
@@ -346,7 +362,7 @@ func TestOtaskCov_TaskSpecAndSectionRendering(t *testing.T) {
 	if got := mrSuffix(model.TaskRepo{}); got != "" {
 		t.Fatalf("no MR must render nothing, got %q", got)
 	}
-	if got := renderProjectsIndex(nil, nil); got != "" {
+	if got := renderProjectsIndex(nil, nil, projectsIndexLimit); got != "" {
 		t.Fatalf("no projects must render nothing, got %q", got)
 	}
 }

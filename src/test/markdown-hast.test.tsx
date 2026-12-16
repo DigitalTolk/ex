@@ -479,3 +479,17 @@ describe('pick pills (decoratePicks)', () => {
     ]);
   });
 });
+
+describe('horizontal rule', () => {
+  // The message hover background is --color-chat-hover (#F5F5F5), the same
+  // value as --color-muted. A divider drawn in border-muted therefore
+  // disappears on hover and is barely visible otherwise.
+  it('draws the divider in a colour that stays visible on the hover background', () => {
+    const tree = root(el('p', {}, text('above')), el('hr', {}), el('p', {}, text('below')));
+    const { container } = render(<div>{renderHastTree(tree)}</div>);
+    const hr = container.querySelector('hr');
+    expect(hr).not.toBeNull();
+    expect(hr!.className).not.toMatch(/(^|\s)border-muted(\s|$)/);
+    expect(hr!.className).toContain('border-muted-foreground/40');
+  });
+});

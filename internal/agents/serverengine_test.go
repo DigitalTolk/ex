@@ -634,6 +634,12 @@ func TestServerEngine_LookupToolArms(t *testing.T) {
 	if err != nil || !strings.Contains(desc, "connector_lookup") {
 		t.Fatalf("buildTools must advertise lookup: %v %q", err, desc)
 	}
+	// Docs first: find the endpoint in the docs, never by calling the API.
+	for _, want := range []string{"Docs before calls", "find the right endpoint in the docs (connector_lookup)", "never call an API to find out what it does"} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("buildTools must tell the agent to plan its calls, lacks %q: %q", want, desc)
+		}
+	}
 	look := toolByName(t, tools, "connector_lookup").Call
 	if out, isErr := look(context.Background(), json.RawMessage(`not json`)); !isErr || !strings.Contains(out, "bad input") {
 		t.Fatalf("bad input: %q", out)

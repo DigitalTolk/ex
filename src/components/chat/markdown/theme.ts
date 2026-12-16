@@ -79,21 +79,27 @@ export const composerTheme = EditorView.theme({
     whiteSpace: 'nowrap',
   },
   // Live-preview emoji glyph. Capped at 1.2em with line-height:1 so it never
-  // exceeds the 1.5 line box (avoids per-line height jiggle).
+  // exceeds the 1.5 line box (avoids per-line height jiggle). It sits on the
+  // text's bottom edge, not the line's middle: the glyph's text box is taller
+  // than the glyph (the font's ascent and descent at 1.2em), and hung from the
+  // middle it reached below the line. Chromium counts that as overflow, so a
+  // one-line composer on a 2x screen was a pixel taller than its scroll box
+  // and scrolled, flashing the macOS scrollbar, when `:)` turned into 🙂.
   '.cm-emoji-glyph': {
     display: 'inline-block',
     fontSize: '1.2em',
     lineHeight: '1',
-    verticalAlign: 'middle',
+    verticalAlign: 'text-bottom',
   },
-  // Custom (workspace) emoji image — same 1.2em cap as the glyph so a line with
-  // a custom emoji is exactly as tall as a text-only line.
+  // Custom (workspace) emoji image — same 1.2em cap and alignment as the
+  // glyph, so a line with a custom emoji is exactly as tall as a text-only
+  // line and both kinds of emoji line up.
   '.cm-emoji-img': {
     display: 'inline-block',
     width: '1.2em',
     height: '1.2em',
     objectFit: 'contain',
-    verticalAlign: 'middle',
+    verticalAlign: 'text-bottom',
   },
 
   // ---- Autocomplete popup (mentions / channels / emoji) ----
