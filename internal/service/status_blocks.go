@@ -271,13 +271,32 @@ func (n *blockNormalizer) itemSpans(at string, it model.BlockItem, budget *richB
 	return n.richSpans(at, in, budget)
 }
 
-// plainText trims a plain label and checks its length.
+// plainText trims a plain label, drops bidi controls and checks its length.
 func plainText(at, s string, limit int) (string, error) {
-	s = strings.TrimSpace(s)
+	s = strings.TrimSpace(stripBidiControls(s))
 	if utf8.RuneCountInString(s) > limit {
 		return "", invalidBlocks("%s: at most %d characters", at, limit)
 	}
 	return s, nil
+}
+
+// stripBidiControls drops the characters that reorder text on screen
+// (embeddings, overrides, isolates), so what a card shows and what its copy
+// button copies read the same.
+func stripBidiControls(s string) string {
+	if !strings.ContainsFunc(s, isBidiControl) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if isBidiControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func isBidiControl(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
 }
 
 // blockIcon checks an icon name against ex's set ("" stays "").
@@ -462,9 +481,10 @@ func (n *blockNormalizer) timeline(at string, b model.Block, out *model.Block) (
 	return len(out.Items) > 0, nil
 }
 
-// person resolves a person like a mention (an ID or an exact email, within
-// the payload's lookup budget). Someone ex can't find keeps the name the app
-// gave, with no picture.
+// person resolves a person exactly as a mention in the webhook's text does
+// (an ID, an email, or a name the user search matches), within the payload's
+// lookup budget. Someone ex can't find keeps the name the app gave, with no
+// picture.
 func (n *blockNormalizer) person(at, ref string, budget *richBudget) (id, name string, err error) {
 	ref = strings.TrimSpace(ref)
 	if utf8.RuneCountInString(ref) > maxItemLabelChars*4 {

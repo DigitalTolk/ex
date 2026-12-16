@@ -71,6 +71,13 @@ import { useTransientOverlayCleanup } from '@/hooks/useTransientOverlayCleanup';
 import { useIsOnline } from '@/stores/presence';
 import { useMessageActions, type MessageAction } from '@/components/chat/useMessageActions';
 import type { Message, Reminder, UserStatus } from '@/types';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+
+// A card or layout an app or agent sent that can't be drawn shows this in its
+// place: one bad message never takes the channel view down with it.
+function cardFallback() {
+  return <p role="alert" className="mt-1 text-xs text-muted-foreground">This card couldn't be shown.</p>;
+}
 
 // Module-level Set so MessageList/ThreadPanel don't need to thread a
 // context through every callsite. Listeners are MessageItems with an
@@ -1172,7 +1179,9 @@ function MessageItemImpl({
                   {current.blocks?.length ? (
                     // An app's layout: its text is the fallback for notifications,
                     // search and clients without blocks, so it isn't shown too.
-                    <BlockList blocks={current.blocks} className="mt-0.5" />
+                    <ErrorBoundary resetKey={current.blocks} fallback={cardFallback}>
+                      <BlockList blocks={current.blocks} className="mt-0.5" />
+                    </ErrorBoundary>
                   ) : (
                     <>
                       {/* Sending: the text is greyed until the server confirms it. */}
@@ -1266,7 +1275,9 @@ function MessageItemImpl({
                       messageID={message.id}
                     />
                   )}
-                  <MessageRichAttachments attachments={current.messageAttachments} currentUserId={currentUserId} onContentHeightChange={onContentHeightChange} />
+                  <ErrorBoundary resetKey={current.messageAttachments} fallback={cardFallback}>
+                    <MessageRichAttachments attachments={current.messageAttachments} currentUserId={currentUserId} onContentHeightChange={onContentHeightChange} />
+                  </ErrorBoundary>
                 </>
               );
               if (!hasBlocks(message)) return content(message);

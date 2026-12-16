@@ -46,6 +46,19 @@ function Wrap({ children }: { children: React.ReactNode }) {
 }
 
 describe('UserHoverCard browser', () => {
+  it('asks for the person by an encoded ID, so an ID can never reach another API path', async () => {
+    await render(
+      <Wrap>
+        <UserHoverCard userId="../admin/settings?x=1" displayName="Alice">
+          <span data-testid="odd-id-trigger">Alice</span>
+        </UserHoverCard>
+      </Wrap>,
+    );
+    (document.querySelector('[data-testid="odd-id-trigger"]') as HTMLElement).click();
+    await expect.poll(() => apiFetchMock.mock.calls.map((c) => c[0])).toContain('/api/v1/users/..%2Fadmin%2Fsettings%3Fx%3D1');
+    expect(apiFetchMock.mock.calls.map((c) => c[0])).not.toContain('/api/v1/users/../admin/settings?x=1');
+  });
+
   it('renders the trigger children only when closed', async () => {
     const screen = await render(
       <Wrap>

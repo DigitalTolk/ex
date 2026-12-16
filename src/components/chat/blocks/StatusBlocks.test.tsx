@@ -700,7 +700,7 @@ describe('list', () => {
     expect(titled.closest('a')).toBeNull();
     await click(titled);
     expect(copyToClipboard).toHaveBeenLastCalledWith('Plain title');
-    await click(screen.getByRole('button', { name: 'Copy' }));
+    await click(screen.getByRole('button', { name: 'Copy From spans' }));
     expect(copyToClipboard).toHaveBeenLastCalledWith('From spans');
     expect(within(list).getAllByRole('button')).toHaveLength(3);
   });

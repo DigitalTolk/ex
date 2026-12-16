@@ -133,6 +133,9 @@ func (n *blockNormalizer) reserveIDs(in model.Blocks) {
 			n.ids["app:"+b.BlockID] = true
 		}
 		n.reserveIDs(b.Blocks)
+		for _, t := range b.Tabs {
+			n.reserveIDs(t.Blocks)
+		}
 	}
 }
 
@@ -540,6 +543,9 @@ func markdownTexts(blocks model.Blocks, cards []model.MessageAttachment) []*stri
 				}
 			}
 			walk(b.Blocks)
+			for j := range b.Tabs {
+				walk(b.Tabs[j].Blocks)
+			}
 		}
 	}
 	walk(blocks)

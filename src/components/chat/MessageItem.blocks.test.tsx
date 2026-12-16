@@ -94,6 +94,21 @@ describe('MessageItem with blocks', () => {
     expect(screen.getByTestId('block-button-ack')).toBeDisabled();
   });
 
+  it('shows a fallback for blocks or a card that cannot be drawn, and keeps the rest of the message', () => {
+    // A status ex doesn't know: the server refuses it, so only a payload
+    // that got past it (or a newer server) could carry one.
+    const broken = [{ type: 'checklist', block_id: 'c1', items: [{ status: 'exploded', text: 'x' }] }] as unknown as Message['blocks'];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderItem(appCard({ blocks: broken }));
+      renderItem(appCard({ id: 'm2', body: 'Card only', blocks: undefined, messageAttachments: [{ rich: true, color: 'green', title: 'Run', blocks: broken }] }));
+    } finally {
+      errors.mockRestore();
+    }
+    expect(screen.getAllByText("This card couldn't be shown.")).toHaveLength(2);
+    expect(screen.getByText('Card only')).toBeInTheDocument();
+  });
+
   it('draws a message without blocks exactly as before', () => {
     renderItem(appCard({ blocks: undefined, body: 'plain text' }));
     expect(screen.queryByTestId('message-blocks')).toBeNull();

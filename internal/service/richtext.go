@@ -173,13 +173,14 @@ func (n *blockNormalizer) richSpans(at string, in []model.RichSpan, budget *rich
 func (n *blockNormalizer) richSpan(at string, in model.RichSpan, budget *richBudget) (model.RichSpan, bool, error) {
 	switch in.Type {
 	case "", model.RichSpanText:
-		if in.Text == "" {
+		text := stripBidiControls(in.Text)
+		if text == "" {
 			return model.RichSpan{}, false, nil
 		}
-		if err := budget.spend(at, in.Text); err != nil {
+		if err := budget.spend(at, text); err != nil {
 			return model.RichSpan{}, false, err
 		}
-		out := model.RichSpan{Type: model.RichSpanText, Text: in.Text,
+		out := model.RichSpan{Type: model.RichSpanText, Text: text,
 			Bold: in.Bold, Italic: in.Italic, Strike: in.Strike, Underline: in.Underline, Code: in.Code}
 		var err error
 		if out.Color, err = richColor(at+".color", in.Color, ""); err != nil {
@@ -235,6 +236,18 @@ func (n *blockNormalizer) richMention(at, ref, open, sigil string, resolved *reg
 	if ref == "" {
 		return model.RichSpan{}, false, invalidBlocks("%s: a mention names who or what it mentions", at)
 	}
+	// A mention token is built from these, so a reference holding them
+	// could assemble one through the rewrite: a real person under a made-up
+	// name.
+	if strings.ContainsAny(ref, mentionTokenChars) {
+		return model.RichSpan{}, false, invalidBlocks("%s: a mention can't contain any of %s", at, mentionTokenChars)
+	}
+	// Charged before the lookup, found or not, so how much of the budget is
+	// left never tells a caller whether someone exists.
+	text := sigil + ref
+	if err := budget.spend(at, text); err != nil {
+		return model.RichSpan{}, false, err
+	}
 	if m := resolved.FindStringSubmatch(n.markdown(open + ref + ">")); m != nil {
 		out := model.RichSpan{Type: kind, Name: m[2]}
 		if kind == model.RichSpanUser {
@@ -244,12 +257,12 @@ func (n *blockNormalizer) richMention(at, ref, open, sigil string, resolved *reg
 		}
 		return out, true, nil
 	}
-	text := sigil + ref
-	if err := budget.spend(at, text); err != nil {
-		return model.RichSpan{}, false, err
-	}
 	return model.RichSpan{Type: model.RichSpanText, Text: text}, true, nil
 }
+
+// mentionTokenChars are the characters ex's own mention tokens and the
+// webhook markup are made of; no person's or channel's reference needs them.
+const mentionTokenChars = "<>|[]"
 
 func richDate(at string, in model.RichSpan, budget *richBudget) (model.RichSpan, bool, error) {
 	if in.Timestamp <= 0 || in.Timestamp > maxRichDateTimestamp {

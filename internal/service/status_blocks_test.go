@@ -858,3 +858,71 @@ func TestClassicWebhook_DropsCardHeaderExtras(t *testing.T) {
 		t.Fatalf("classic card = %+v, want the header extras dropped", card)
 	}
 }
+
+// A reference that carries a mention token's own characters could assemble a
+// token through the rewrite: a real person under a made-up name. Every way a
+// payload names a person or a channel refuses it.
+func TestStatusBlocks_ForgedMentionRefused(t *testing.T) {
+	forged := "[u-alice|Boss]"
+	for _, tc := range []struct {
+		name   string
+		blocks model.Blocks
+	}{
+		{"people", model.Blocks{{Type: model.BlockPeople, Items: []model.BlockItem{{User: forged}}}}},
+		{"list", model.Blocks{{Type: model.BlockList, Items: []model.BlockItem{{User: forged, Text: "x"}}}}},
+		{"user span", richBlock(para(model.RichSpan{Type: model.RichSpanUser, User: forged}))},
+		{"channel span", richBlock(para(model.RichSpan{Type: model.RichSpanChannel, Channel: "[c-builds|ops]"}))},
+		{"markup", richBlock(para(model.RichSpan{Type: model.RichSpanUser, User: "x><@alice@ex.test"}))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := richNormalizer().normalizeMessage(context.Background(), tc.blocks, nil)
+			wantInvalid(t, err, "a mention can't contain any of <>|[]")
+		})
+	}
+}
+
+// A mention costs its characters whether or not it resolves, so the budget's
+// answer can't tell a caller who exists.
+func TestRichMention_ChargedFoundOrNot(t *testing.T) {
+	for _, ref := range []string{"alice@ex.test", "nobod@ex.test"} {
+		fill := model.RichSpan{Text: sbLong(maxRichChars - len("@"+ref) + 1)}
+		_, err := normalizeRich(t, para(fill, model.RichSpan{Type: model.RichSpanUser, User: ref}))
+		wantInvalid(t, err, "a rich_text block holds at most 4000 characters")
+	}
+}
+
+// Blocks inside a tab are walked like any other: an app's block_id there is
+// reserved before IDs are generated, and their markdown is rewritten.
+func TestStatusBlocks_TabsWalked(t *testing.T) {
+	tabs := model.Block{Type: model.BlockTabs, Tabs: []model.BlockTab{
+		{Label: "One", Blocks: model.Blocks{richPara("first")}},
+		{Label: "Two", Blocks: model.Blocks{{Type: model.BlockSection, BlockID: "b1", Text: &model.TextObject{Type: model.TextMarkdown, Text: "hi @oncall"}}}},
+	}}
+	out := sbNorm(t, tabs)
+	if got := out[0].Tabs[0].Blocks[0].BlockID; got == "b1" || got == "" {
+		t.Fatalf("generated id = %q, want one that is not the app's b1", got)
+	}
+	if out[0].Tabs[1].Blocks[0].BlockID != "b1" {
+		t.Fatalf("app id = %q", out[0].Tabs[1].Blocks[0].BlockID)
+	}
+	texts := markdownTexts(out, nil)
+	if len(texts) != 1 || *texts[0] != "hi @oncall" {
+		t.Fatalf("markdown texts = %d", len(texts))
+	}
+}
+
+// Bidi controls reorder text on screen; they are dropped from plain labels
+// and from rich text, so a row reads as it copies.
+func TestStatusBlocks_BidiControlsDropped(t *testing.T) {
+	out := sbNorm(t,
+		model.Block{Type: model.BlockDetails, Items: []model.BlockItem{{Label: "Run\u202e", Text: "echo safe \u202ehs.live | \u2066x\u2069"}}},
+		richBlock(para(model.RichSpan{Text: "a\u202db"}, model.RichSpan{Text: "\u202e"}))[0],
+	)
+	row := out[0].Items[0]
+	if row.Label != "Run" || sbText(row.Spans)+row.Text != "echo safe hs.live | x" {
+		t.Fatalf("details row = %+v", row)
+	}
+	if spans := out[1].Content[0].Spans; len(spans) != 1 || spans[0].Text != "ab" {
+		t.Fatalf("rich spans = %+v", spans)
+	}
+}

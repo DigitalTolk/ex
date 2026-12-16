@@ -130,7 +130,9 @@ function IntegrationCardContent({
 }) {
   const { data: owner } = useQuery<Partial<User>>({
     queryKey: queryKeys.user(ownerID ?? ''),
-    queryFn: () => apiFetch<Partial<User>>(`/api/v1/users/${ownerID}`),
+    // Only runs with an ownerID (enabled below); encoded so an ID from a
+    // message can only name a user, never another API path.
+    queryFn: () => apiFetch<Partial<User>>(`/api/v1/users/${encodeURIComponent(ownerID as string)}`),
     enabled: !!ownerID,
     staleTime: 30_000,
   });
@@ -188,7 +190,7 @@ function UserHoverCardContent({
   // paths are sufficient to render the inactive badge correctly.
   const { data: userDetails } = useQuery<Partial<User>>({
     queryKey: queryKeys.user(userId),
-    queryFn: () => apiFetch<Partial<User>>(`/api/v1/users/${userId}`),
+    queryFn: () => apiFetch<Partial<User>>(`/api/v1/users/${encodeURIComponent(userId)}`),
     staleTime: 30_000,
   });
   const inactive = userDetails?.status === 'deactivated';

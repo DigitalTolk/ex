@@ -201,7 +201,7 @@ function spansText(spans?: RichSpan[]): string {
 }
 
 // RowCopy copies a row's value: the one copy button the app uses everywhere.
-function RowCopy({ value, label }: { value: string; label?: string }) {
+function RowCopy({ value, label }: { value?: string; label?: string }) {
   if (!value) return null;
   return <CopyButton value={value} label={label ? `Copy ${label}` : 'Copy'} size="icon-xs" className="shrink-0 text-muted-foreground" />;
 }
@@ -870,8 +870,10 @@ export const ListBlock = memo(function ListBlock({ block }: { block: Extract<Blo
               {href && <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
             </>
           );
-          // The copy button sits beside the row, never inside its link.
-          const copy = row.copy ? <RowCopy value={row.value || row.text || spansText(row.spans)} label={row.text || undefined} /> : null;
+          // The copy button sits beside the row, never inside its link, and
+          // copies the words the row shows.
+          const shown = row.spans ? spansText(row.spans) : row.text;
+          const copy = row.copy ? <RowCopy value={row.value || shown} label={shown} /> : null;
           return (
             <li key={index} className={cn('flex min-w-0 items-center gap-1', block.variant === 'plain' ? 'py-1' : 'py-1.5 first:pt-0 last:pb-0')}>
               {href ? (
