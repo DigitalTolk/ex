@@ -141,7 +141,7 @@ func TestView_RefusesFormsThatBreakARule(t *testing.T) {
 			loud := ackButton
 			loud.Style = "loud"
 			v.Blocks = model.Blocks{{Type: model.BlockActions, Elements: []model.BlockElement{loud}}}
-		}, "style must be primary or danger"},
+		}, "style must be primary, danger or link"},
 		{"an overflow menu as a field", func(v *model.View) {
 			v.Blocks = model.Blocks{field(model.BlockElement{Type: model.ElementOverflow})}
 		}, "a field needs an input element"},

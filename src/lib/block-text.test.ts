@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { expandDateTokens, formatTallyTime, hasBlocks } from './block-text';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expandDateTokens, formatTallyTime, hasBlocks, relativeTime } from './block-text';
 
 const AT = 1761058323; // 2025-10-21T14:52:03Z
 const at = new Date(AT * 1000);
@@ -50,5 +50,32 @@ describe('formatTallyTime', () => {
     expect(formatTallyTime(at.toISOString(), new Date(at.getTime() + 3 * 86_400_000))).toBe(
       `${local({ month: 'short', day: 'numeric' })}, ${time}`,
     );
+  });
+});
+
+describe('relativeTime', () => {
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const later = (seconds: number) => new Date(at.getTime() + seconds * 1000);
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('says a moment against now in the largest whole unit, ahead or behind', () => {
+    expect(relativeTime(later(3 * 86_400), at)).toBe(rtf.format(3, 'day'));
+    expect(relativeTime(later(-2 * 3600), at)).toBe(rtf.format(-2, 'hour'));
+    expect(relativeTime(later(5 * 60), at)).toBe(rtf.format(5, 'minute'));
+    expect(relativeTime(later(10 * 86_400), at)).toBe(rtf.format(1, 'week'));
+    expect(relativeTime(later(-60 * 86_400), at)).toBe(rtf.format(-2, 'month'));
+    expect(relativeTime(later(400 * 86_400), at)).toBe(rtf.format(1, 'year'));
+    // Under a minute is now.
+    expect(relativeTime(later(30), at)).toBe(rtf.format(0, 'second'));
+  });
+
+  it('measures against the clock by default, and draws a {relative} date token', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+    expect(relativeTime(later(-86_400))).toBe(rtf.format(-1, 'day'));
+    expect(expandDateTokens(`Due <!date^${AT + 3 * 86_400}^{relative}|soon>`)).toBe(`Due ${rtf.format(3, 'day')}`);
   });
 });

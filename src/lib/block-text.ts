@@ -9,7 +9,8 @@ export function hasBlocks(message: Pick<Message, 'blocks' | 'messageAttachments'
 // Date tokens in an app's block text: <!date^UNIX^FORMAT|FALLBACK> shows a
 // moment in each viewer's own time zone and locale, so "Reviewed at 14:52"
 // reads 14:52 in London and 20:22 in Delhi. FORMAT may hold {time},
-// {date_short}, {date} and {date_long} (Slack's names); a token this client
+// {date_short}, {date} and {date_long} (Slack's names) and {relative} ("in 3
+// days"); a token this client
 // can't read shows its FALLBACK, and one without a fallback stays as written.
 const DATE_TOKEN = /<!date\^(\d{1,12})\^([^|>]{1,100})(?:\|([^>]{0,200}))?>/g;
 
@@ -40,13 +41,39 @@ export function expandDateTokens(text: string): string {
   );
 }
 
-// formatDate draws a moment through a format of {time}, {date_short}, {date}
-// and {date_long}, in the reader's time zone; undefined when the format holds
-// a part this client can't draw (the caller then shows its fallback).
+// The units a relative time steps through, each with its length in seconds:
+// the largest that fits whole is used ("in 3 days", not "in 72 hours").
+const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 365 * 24 * 3600],
+  ['month', 30 * 24 * 3600],
+  ['week', 7 * 24 * 3600],
+  ['day', 24 * 3600],
+  ['hour', 3600],
+  ['minute', 60],
+];
+let relativeFormatter: Intl.RelativeTimeFormat | undefined;
+
+// relativeTime is a moment against now, in the reader's language: "in 3
+// days", "2 hours ago", "yesterday", "now". Drawn when the message renders;
+// it doesn't tick on its own.
+export function relativeTime(at: Date, now: Date = new Date()): string {
+  relativeFormatter ??= new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  const diff = (at.getTime() - now.getTime()) / 1000;
+  for (const [unit, size] of relativeUnits) {
+    if (Math.abs(diff) >= size) return relativeFormatter.format(Math.round(diff / size), unit);
+  }
+  return relativeFormatter.format(0, 'second');
+}
+
+// formatDate draws a moment through a format of {time}, {date_short}, {date},
+// {date_long} and {relative}, in the reader's time zone; undefined when the
+// format holds a part this client can't draw (the caller then shows its
+// fallback).
 export function formatDate(seconds: number, format: string): string | undefined {
   const at = new Date(seconds * 1000);
   let readable = true;
   const out = format.replace(/\{([a-z_]+)\}/g, (_part, kind: string) => {
+    if (kind === 'relative') return relativeTime(at);
     if (kind in formats) return formatPart(kind as keyof typeof formats, at);
     readable = false;
     return '';

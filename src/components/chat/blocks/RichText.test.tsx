@@ -134,6 +134,39 @@ describe('RichText', () => {
     expect(container.textContent).toContain('some day');
   });
 
+  it("makes a person's mention their profile card trigger, except where it can't be one", () => {
+    render(
+      <BlockScope.Provider value={scope('u-alice')}>
+        <BlockList
+          blocks={[
+            {
+              type: 'rich_text',
+              block_id: 'b1',
+              content: [
+                {
+                  type: 'paragraph',
+                  spans: [
+                    { type: 'user', user: 'u-bob', name: 'Bob' },
+                    // Nobody the server could resolve: just the name.
+                    { type: 'user', user: '', name: 'Ghost' },
+                  ],
+                },
+              ],
+            },
+            // A toggle's summary is itself the button, so its mention stays a pill.
+            { type: 'toggle', block_id: 'b2', summary: [{ type: 'user', user: 'u-carol', name: 'Carol' }], blocks: [] },
+          ]}
+        />
+      </BlockScope.Provider>,
+    );
+    const [bob, ghost, carol] = screen.getAllByTestId('mention-pill');
+    expect(bob.parentElement).toHaveClass('cursor-pointer');
+    expect(ghost).toHaveTextContent('@Ghost');
+    expect(ghost.parentElement).not.toHaveClass('cursor-pointer');
+    expect(carol.closest('button')).toHaveAttribute('aria-expanded', 'false');
+    expect(carol.parentElement).not.toHaveClass('cursor-pointer');
+  });
+
   it('is drawn for a rich_text block in a message', () => {
     render(<BlockList blocks={[{ type: 'rich_text', block_id: 'b1', content: [{ type: 'paragraph', spans: [{ type: 'text', text: 'Hello' }] }] }]} />);
     expect(within(screen.getByTestId('message-blocks')).getByTestId('block-rich-text')).toHaveTextContent('Hello');
