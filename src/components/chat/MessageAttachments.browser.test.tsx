@@ -55,6 +55,52 @@ afterEach(async () => {
 });
 
 describe('MessageAttachments browser', () => {
+  it("holds a lone image's thumbnail box while it loads, so the image takes exactly that space", async () => {
+    // 1182×324 scales to the thumbnail's box; a picture of that shape stands
+    // in for the thumbnail (a real one has its file's proportions).
+    const thumbSize = { width: 1182, height: 324 };
+    const pixel = `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='1182' height='324'/>")}`;
+    batch = { map: new Map(), isLoading: true };
+    const loading = await mount(
+      <div style={{ width: 800 }}>
+        <MessageAttachments ids={['a-1']} thumbSize={thumbSize} {...base()} />
+      </div>,
+    );
+    const placeholder = loading.getByTestId('message-image-placeholder');
+    await expect.element(placeholder).toBeVisible();
+    const held = placeholder.element().getBoundingClientRect();
+    expect(document.body.textContent).not.toContain('Loading…');
+    await loading.unmount();
+    mounted.pop();
+
+    batch = {
+      map: mapOf(att({ contentType: 'image/png', filename: 'chart.png', thumbnailURL: pixel, width: thumbSize.width, height: thumbSize.height })),
+      isLoading: false,
+    };
+    const loaded = await mount(
+      <div style={{ width: 800 }}>
+        <MessageAttachments ids={['a-1']} thumbSize={thumbSize} {...base()} />
+      </div>,
+    );
+    const thumb = loaded.getByTestId('message-image-thumb');
+    await expect.element(thumb).toBeVisible();
+    const shown = thumb.element().getBoundingClientRect();
+    expect(Math.round(shown.width)).toBe(Math.round(held.width));
+    expect(Math.round(shown.height)).toBe(Math.round(held.height));
+  });
+
+  it('keeps the plain loading row when the message has no thumbnail size, or holds several files', async () => {
+    batch = { map: new Map(), isLoading: true };
+    const screen = await mount(<MessageAttachments ids={['a-1']} {...base()} />);
+    await expect.element(screen.getByText('Loading…')).toBeVisible();
+    expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
+    await screen.unmount();
+    mounted.pop();
+    const two = await mount(<MessageAttachments ids={['a-1', 'a-2']} thumbSize={{ width: 10, height: 10 }} {...base()} />);
+    await expect.element(two.getByText('Loading…').first()).toBeVisible();
+    expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
+  });
+
   it('renders nothing when there are no attachment ids', async () => {
     await mount(<MessageAttachments ids={[]} {...base()} />);
     expect(document.querySelector('[data-testid="lightbox"]')).toBeNull();

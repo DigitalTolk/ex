@@ -237,9 +237,9 @@ describe.runIf(window.__EX_FORCE_DEVICE__ === 'desktop')('SidebarRail under a de
     }
   });
 
-  it('is wider in the macOS desktop app, so its edge clears the traffic lights', async () => {
-    // The lights' last button ends 72px in: a 72px rail put its edge right
-    // against the green one.
+  it('keeps its width in the macOS desktop app, with the mark below the traffic lights', async () => {
+    // The lights sit over the rail's top; the channel column is set into the
+    // rail below them (AppLayout), so the rail needs no extra width.
     const root = document.documentElement;
     const before = root.className;
     root.classList.add('electron-mac', 'tier-full');
@@ -248,23 +248,20 @@ describe.runIf(window.__EX_FORCE_DEVICE__ === 'desktop')('SidebarRail under a de
       const screen = await renderRail();
       const rail = screen.getByTestId('sidebar-rail').element();
       const strip = rail.getBoundingClientRect();
-      expect(Math.round(strip.width)).toBe(88);
-      // Everything still sits inside it, centred.
+      expect(Math.round(strip.width)).toBe(72);
+      // The mark drops below the lights (their row ends about 28px down),
+      // centred in the rail.
       const mark = screen.getByTestId('sidebar-rail-logo').element().getBoundingClientRect();
+      expect(mark.top - strip.top).toBeGreaterThanOrEqual(40);
       expect(Math.round(mark.left + mark.width / 2)).toBe(Math.round(strip.left + strip.width / 2));
       for (const label of rail.querySelectorAll<HTMLElement>('a > span[aria-hidden="true"], button > span[aria-hidden="true"]')) {
         expect(label.getBoundingClientRect().right, label.textContent!).toBeLessThanOrEqual(strip.right);
-        // The labels keep their size; only the stops grow.
-        expect(getComputedStyle(label).fontSize).toBe('12px');
       }
-      // The stops grow a little with it, so the wider rail isn't empty.
+      // The stops keep their usual size.
       const size = (el: Element) => Math.round(el.getBoundingClientRect().width);
       const tile = screen.getByTestId('sidebar-rail-threads').element().querySelector('[data-rail-tile]')!;
-      expect(size(tile)).toBe(40);
-      expect(size(tile.querySelector('svg')!)).toBe(22);
-      expect(size(screen.getByTestId('dnd-trigger').element())).toBe(40);
-      expect(Math.round(mark.width)).toBe(36);
-      expect(size(screen.getByTestId('account-menu-trigger').element().querySelector('[data-slot="avatar"]')!)).toBe(36);
+      expect(size(tile)).toBe(36);
+      expect(size(tile.querySelector('svg')!)).toBe(20);
     } finally {
       root.className = before;
     }

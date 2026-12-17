@@ -6,7 +6,7 @@ import { iconForAttachment, isImageAttachment, isVideoAttachment, scaleToThumbna
 import { formatBytes } from '@/lib/format';
 import { canPreviewHtml } from '@/lib/html-attachment';
 import { HtmlPreviewButton } from './HtmlPreviewButton';
-import type { Attachment } from '@/types';
+import type { Attachment, ThumbSize } from '@/types';
 
 interface MessageAttachmentsProps {
   ids: string[];
@@ -20,6 +20,9 @@ interface MessageAttachmentsProps {
   postedIn?: string;
   postedAt: string;
   onContentHeightChange?: () => void;
+  // The lone thumbnail's size, from the message (thumbSize), so its box is
+  // held while the attachment itself loads.
+  thumbSize?: ThumbSize;
 }
 
 
@@ -33,6 +36,7 @@ export function MessageAttachments({
   postedIn,
   postedAt,
   onContentHeightChange,
+  thumbSize,
 }: MessageAttachmentsProps) {
   const { map, isLoading } = useAttachmentsBatch(ids, { parentID, parentType, messageID });
 
@@ -86,7 +90,7 @@ export function MessageAttachments({
         ) : (
           ids.map((id) => {
             const data = map.get(id);
-            if (!data) return <AttachmentSkeleton key={id} loading={isLoading} />;
+            if (!data) return <AttachmentSkeleton key={id} loading={isLoading} thumbSize={ids.length === 1 ? thumbSize : undefined} />;
             return <AttachmentRow key={id} att={data} onOpen={() => open(id)} />;
           })
         )}
@@ -96,7 +100,25 @@ export function MessageAttachments({
   );
 }
 
-function AttachmentSkeleton({ loading }: { loading: boolean }) {
+function AttachmentSkeleton({ loading, thumbSize }: { loading: boolean; thumbSize?: ThumbSize }) {
+  if (loading && thumbSize) {
+    // The thumbnail's own box (ThumbnailButton's frame and size), so the
+    // picture takes exactly this space when it arrives: no layout shift.
+    const box = scaleToThumbnail(thumbSize.width, thumbSize.height);
+    return (
+      <span
+        className="relative block max-w-xs overflow-hidden rounded-md border max-md:max-w-full"
+        role="status"
+        aria-label="Loading image"
+        data-testid="message-image-placeholder"
+      >
+        <span
+          className="block max-h-72 max-w-full animate-pulse bg-muted/40"
+          style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
+        />
+      </span>
+    );
+  }
   if (loading) {
     return (
       <div className="flex h-12 w-64 items-center justify-center rounded-md border bg-muted/40 text-xs text-muted-foreground">

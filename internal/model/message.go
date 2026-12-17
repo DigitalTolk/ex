@@ -28,11 +28,17 @@ type Message struct {
 	RecentReplyAuthorIDs []string            `json:"recentReplyAuthorIDs,omitempty" dynamodbav:"recentReplyAuthorIDs,omitempty"`
 	Reactions            map[string][]string `json:"reactions,omitempty" dynamodbav:"reactions,omitempty"`         // emoji -> userIDs that reacted
 	AttachmentIDs        []string            `json:"attachmentIDs,omitempty" dynamodbav:"attachmentIDs,omitempty"` // ordered list of attachments referenced by this message
-	Pinned               bool                `json:"pinned,omitempty" dynamodbav:"pinned,omitempty"`               // pinned to the parent (channel/conversation)
-	PinnedAt             *time.Time          `json:"pinnedAt,omitempty" dynamodbav:"pinnedAt,omitempty"`
-	PinnedBy             string              `json:"pinnedBy,omitempty" dynamodbav:"pinnedBy,omitempty"`
-	CreatedAt            time.Time           `json:"createdAt" dynamodbav:"createdAt"`
-	EditedAt             *time.Time          `json:"editedAt,omitempty" dynamodbav:"editedAt,omitempty"`
+	// ThumbSize is the intrinsic size of the picture a message with one
+	// attachment shows as a large thumbnail (an image, or a video's poster),
+	// stamped from the attachment when the message is read, never stored.
+	// The client reserves that box while the attachment itself loads, so
+	// the thumbnail doesn't shift the list when it arrives.
+	ThumbSize *ThumbSize `json:"thumbSize,omitempty" dynamodbav:"-"`
+	Pinned    bool       `json:"pinned,omitempty" dynamodbav:"pinned,omitempty"` // pinned to the parent (channel/conversation)
+	PinnedAt  *time.Time `json:"pinnedAt,omitempty" dynamodbav:"pinnedAt,omitempty"`
+	PinnedBy  string     `json:"pinnedBy,omitempty" dynamodbav:"pinnedBy,omitempty"`
+	CreatedAt time.Time  `json:"createdAt" dynamodbav:"createdAt"`
+	EditedAt  *time.Time `json:"editedAt,omitempty" dynamodbav:"editedAt,omitempty"`
 	// Deleted is set on soft-delete: the row stays in the list so the
 	// thread structure (replies referencing this ID) is preserved, but
 	// Body / AttachmentIDs / Reactions are cleared and the client
@@ -175,4 +181,10 @@ type MessageAttachmentField struct {
 	Title string `json:"title,omitempty" dynamodbav:"title,omitempty"`
 	Value string `json:"value,omitempty" dynamodbav:"value,omitempty"`
 	Short bool   `json:"short,omitempty" dynamodbav:"short,omitempty"`
+}
+
+// ThumbSize is a picture's intrinsic size in pixels.
+type ThumbSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }

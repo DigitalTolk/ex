@@ -86,6 +86,12 @@ export interface Channel {
   updatedAt?: string;
 }
 
+// ThumbSize is a picture's intrinsic size in pixels.
+export interface ThumbSize {
+  width: number;
+  height: number;
+}
+
 export interface Message {
   id: string;
   parentID: string;
@@ -101,6 +107,9 @@ export interface Message {
   recentReplyAuthorIDs?: string[];
   reactions?: Record<string, string[]>; // emoji -> user IDs
   attachmentIDs?: string[];
+  // The lone thumbnail's size, stamped when the message is read, so its box
+  // is held while the attachment loads.
+  thumbSize?: ThumbSize;
   pinned?: boolean;
   pinnedAt?: string;
   pinnedBy?: string;

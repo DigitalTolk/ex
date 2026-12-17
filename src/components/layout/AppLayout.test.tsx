@@ -147,12 +147,15 @@ describe('AppLayout', () => {
     renderLayout();
     const aside = screen.getByTestId('app-sidebar');
     const rail = screen.getByTestId('sidebar-rail');
-    expect(rail.nextElementSibling).toBe(aside);
+    // The list sits in its frame, right after the rail.
+    const frame = rail.nextElementSibling as HTMLElement;
+    expect(frame).toHaveAttribute('data-sidebar-frame', 'true');
+    expect(frame.firstElementChild).toBe(aside);
     expect(aside.contains(rail)).toBe(false);
     // The sidebar runs the full height: it sits beside the top bar's column,
     // not under it.
     expect(aside.contains(screen.getByTestId('app-shell-header'))).toBe(false);
-    expect(aside.parentElement?.contains(screen.getByTestId('app-shell-header'))).toBe(true);
+    expect(frame.parentElement?.contains(screen.getByTestId('app-shell-header'))).toBe(true);
   });
 
   it('lists Activity instead of channels when the sidebar is on Activity, under its own header', () => {

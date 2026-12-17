@@ -9,6 +9,7 @@ import { Sidebar } from './Sidebar';
 import { PanelResizeHandle } from './PanelResizeHandle';
 import { usePanelWidth } from '@/hooks/usePanelWidth';
 import { useLayoutTier } from '@/hooks/useLayoutTier';
+import { isElectronMac } from '@/lib/device';
 import { SIDEBAR_WIDTH } from '@/lib/panel-width';
 import { AppTopBar } from './AppTopBar';
 import { SidebarRail } from './SidebarRail';
@@ -376,6 +377,9 @@ export function AppLayout({ children }: AppLayoutProps) {
   // so the list above it drops its own bottom safe-area padding.
   const textFieldFocused = useTextFieldFocused(isMobile);
   const sidebarThemeClass = useSidebarThemeClass();
+  // In the macOS app the top bar continues the strip above the channel
+  // column (index.css), so it takes the sidebar's palette like the strip.
+  const topBarThemeClass = tier === 'full' && isElectronMac() ? sidebarThemeClass : '';
 
   return (
     <TagSearchProvider>
@@ -390,16 +394,21 @@ export function AppLayout({ children }: AppLayoutProps) {
                 both wear the dark palette in either theme (.dark scopes it,
                 index.css); Appearance settings can let them follow the theme. */}
             <SidebarRail />
-            <aside
-              className={`${sidebarThemeClass} relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground`}
-              style={{ width: sidebarWidth }}
-              data-app-chrome="true"
-              data-keyboard-surface="sidebar"
-              data-testid="app-sidebar"
-            >
-              <SidebarBody onClose={keepOpen} />
-              <PanelResizeHandle edge="right" testID="sidebar-resize-handle" {...sidebarHandleProps} />
-            </aside>
+            {/* The column's frame wears the rail's colour: in the macOS app the
+                column sits inside it as a panel, below the traffic lights
+                (index.css); elsewhere the column fills it. */}
+            <div className={`${sidebarThemeClass} flex shrink-0 flex-col bg-sidebar-rail`} data-sidebar-frame="true">
+              <aside
+                className={`${sidebarThemeClass} relative flex min-h-0 flex-1 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground`}
+                style={{ width: sidebarWidth }}
+                data-app-chrome="true"
+                data-keyboard-surface="sidebar"
+                data-testid="app-sidebar"
+              >
+                <SidebarBody onClose={keepOpen} />
+                <PanelResizeHandle edge="right" testID="sidebar-resize-handle" {...sidebarHandleProps} />
+              </aside>
+            </div>
           </>
         )}
 
@@ -412,7 +421,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           <div
             ref={appHeaderRef}
             onWheel={forwardHeaderWheel}
-            className={isMobile && (mobileChannelsOpen || inConversation || leavingHome) ? 'hidden' : undefined}
+            className={isMobile && (mobileChannelsOpen || inConversation || leavingHome) ? 'hidden' : topBarThemeClass || undefined}
           >
             <AppTopBar
               onOpenChannels={tier === 'compact' ? () => setCompactSidebarToggled((v) => !v) : openChannelsWithAnimation}
