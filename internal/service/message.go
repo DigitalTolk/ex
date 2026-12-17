@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -546,6 +547,7 @@ func (s *MessageService) SetRunSkillResolver(f func(ctx context.Context, runID s
 // batch's mention pills are then resolved to current names in one
 // lookup (resolveMentionPills).
 func (s *MessageService) attachRendered(ctx context.Context, msgs ...*model.Message) {
+	s.stampThumbSizes(ctx, msgs)
 	if s.markdown == nil {
 		return
 	}
@@ -569,6 +571,47 @@ func (s *MessageService) attachRendered(ctx context.Context, msgs ...*model.Mess
 		trees = append(trees, m.Rendered)
 	}
 	s.resolveMentionPills(ctx, trees)
+}
+
+// stampThumbSizes gives every message with exactly one attachment that
+// shows as a large thumbnail (an image or a video with a thumbnail, and its
+// size known) that size, with one batched read for the whole batch. Best
+// effort: a failed read leaves the sizes off, and the client falls back to
+// its plain placeholder.
+func (s *MessageService) stampThumbSizes(ctx context.Context, msgs []*model.Message) {
+	if s.attachments == nil {
+		return
+	}
+	var ids []string
+	for _, m := range msgs {
+		if m != nil && !m.Deleted && len(m.AttachmentIDs) == 1 {
+			ids = append(ids, m.AttachmentIDs[0])
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	atts, err := s.attachments.LoadMany(ctx, ids)
+	if err != nil {
+		return
+	}
+	for _, m := range msgs {
+		if m == nil || m.Deleted || len(m.AttachmentIDs) != 1 {
+			continue
+		}
+		if a := atts[m.AttachmentIDs[0]]; showsAsThumbnail(a) {
+			m.ThumbSize = &model.ThumbSize{Width: a.Width, Height: a.Height}
+		}
+	}
+}
+
+// showsAsThumbnail mirrors the client's rule for a lone attachment's large
+// thumbnail: an image or a video that has a thumbnail, with its size known.
+func showsAsThumbnail(a *model.Attachment) bool {
+	if a == nil || a.ThumbnailS3Key == "" || a.Width <= 0 || a.Height <= 0 {
+		return false
+	}
+	return a.IsImage() || strings.HasPrefix(a.ContentType, "video/")
 }
 
 // renderedHast returns m's hast, parsing the markdown at most once per

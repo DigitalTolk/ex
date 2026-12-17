@@ -2872,6 +2872,14 @@ export interface Message {
   recentReplyAuthorIDs?: string[];
   reactions?: { [key: string]: string[]}; // emoji -> userIDs that reacted
   attachmentIDs?: string[]; // ordered list of attachments referenced by this message
+  /**
+   * ThumbSize is the intrinsic size of the picture a message with one
+   * attachment shows as a large thumbnail (an image, or a video's poster),
+   * stamped from the attachment when the message is read, never stored.
+   * The client reserves that box while the attachment itself loads, so
+   * the thumbnail doesn't shift the list when it arrives.
+   */
+  thumbSize?: ThumbSize;
   pinned?: boolean; // pinned to the parent (channel/conversation)
   pinnedAt?: string /* RFC3339 */;
   pinnedBy?: string;
@@ -3020,6 +3028,13 @@ export interface MessageAttachmentField {
   title?: string;
   value?: string;
   short?: boolean;
+}
+/**
+ * ThumbSize is a picture's intrinsic size in pixels.
+ */
+export interface ThumbSize {
+  width: number /* int */;
+  height: number /* int */;
 }
 
 //////////

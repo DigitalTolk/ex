@@ -74,33 +74,61 @@ body > :not(#root) {
 .electron-mac.tier-compact {
   --top-bar-side: calc(5.5rem + 3 * 1.75rem + 2 * 0.25rem);
 }
-/* On the full tier the traffic lights sit over the top of the icon rail, so
-   the workspace mark drops below them. */
+/* The macOS app's top row, as in a native Mac app: one band in the rail's
+   colour across the window (--mac-top-row tall) holding the traffic lights,
+   the list's header and the top bar. Under it the channel column and the
+   chat are panels, each curving away from the band at its top-left corner,
+   so no straight edge meets the lights. */
+.electron-mac.tier-full {
+  --mac-top-row: 2.5rem;
+  --mac-panel-radius: 0.75rem;
+}
+/* The traffic lights sit in the band over the rail; the workspace mark sits
+   below it, level with the top of the list. */
 .electron-mac.tier-full [data-rail-mark='true'] {
-  height: 5.25rem;
+  height: calc(var(--mac-top-row) + 2.5rem);
   align-items: flex-end;
 }
-/* The rail is as wide as the traffic lights (their last button ends at
-   4.5rem), which put its edge right against the green button. Wider there,
-   so the edge clears the lights by about the gap on their left. */
-.electron-mac.tier-full [data-sidebar-rail='true'] {
-  width: 5.5rem;
+/* The column's frame is the band over the column, and drags the window; the
+   panel itself doesn't. */
+.electron-mac.tier-full [data-sidebar-frame='true'] {
+  padding-top: var(--mac-top-row);
+  -webkit-app-region: drag;
 }
-/* The wider rail's stops grow a little with it, so it doesn't look empty:
-   tiles 36px to 40px, icons 20px to 22px, the mark and your avatar 32px to
-   36px. The labels keep their size. */
-.electron-mac.tier-full [data-sidebar-rail='true'] [data-rail-tile='true'] {
-  width: 2.5rem;
-  height: 2.5rem;
+.electron-mac.tier-full [data-sidebar-frame='true'] > [data-testid='app-sidebar'] {
+  border-top-left-radius: var(--mac-panel-radius);
+  -webkit-app-region: no-drag;
 }
-.electron-mac.tier-full [data-sidebar-rail='true'] [data-rail-tile='true'] > svg {
-  width: 1.375rem;
-  height: 1.375rem;
+/* The list's header (the server's name and "+", or Activity's) rides up into
+   the band, so the list starts at the top of the panel. It still drags the
+   window, as it sets its own region. */
+.electron-mac.tier-full [data-sidebar-frame='true'] [data-sidebar-header='true'] {
+  position: absolute;
+  top: calc(-1 * var(--mac-top-row));
+  right: 0;
+  left: 0;
+  height: var(--mac-top-row);
 }
-.electron-mac.tier-full [data-sidebar-rail='true'] [data-testid='sidebar-rail-logo'],
-.electron-mac.tier-full [data-sidebar-rail='true'] [data-testid='account-menu-trigger'] [data-slot='avatar'] {
-  width: 2.25rem;
-  height: 2.25rem;
+.electron-mac.tier-full [data-sidebar-frame='true'] [data-testid='sidebar-top-fade'] {
+  top: 0;
+}
+/* The top bar over the chat is the rest of the band: as tall, the rail's
+   colour, no line under it. */
+.electron-mac.tier-full [data-testid='app-shell-header'] {
+  height: var(--mac-top-row);
+  background-color: var(--color-sidebar-rail);
+  border-bottom-width: 0;
+}
+/* The band is thinner than the header the list has elsewhere, so its "+"
+   is a size smaller. */
+.electron-mac.tier-full [data-sidebar-frame='true'] [data-testid='sidebar-create-menu'] {
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 0.375rem;
+}
+.electron-mac.tier-full [data-sidebar-frame='true'] [data-testid='sidebar-create-menu'] > svg {
+  width: 1rem;
+  height: 1rem;
 }
 @custom-variant data-open {
   &:where([data-state="open"]),

@@ -1255,6 +1255,7 @@ function MessageItemImpl({
                       postedIn={postedIn}
                       postedAt={message.createdAt}
                       onContentHeightChange={onContentHeightChange}
+                      thumbSize={message.thumbSize}
                     />
                   )}
                   {hasDesignMarkers(message.body) && (

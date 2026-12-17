@@ -9,6 +9,14 @@ import { SidePanel } from '@/components/chat/SidePanel';
 import { expectPaintedAtCenter } from '@/test/browser-assertions';
 import { swipe } from '@/test/gestures';
 
+// Whether this is the macOS desktop app: false unless a test says so (the
+// CI browsers run on Linux, where it never is).
+const isElectronMacMock = vi.hoisted(() => vi.fn(() => false));
+vi.mock('@/lib/device', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/device')>()),
+  isElectronMac: () => isElectronMacMock(),
+}));
+
 // The Activity panel reads the activity feed; these layout tests don't mount
 // a QueryClient, so stand it in.
 // The phone tab bar reads the activity feed too.
@@ -29,6 +37,10 @@ vi.mock('@/components/SearchBar', () => ({
 vi.mock('./Sidebar', () => ({
   Sidebar: ({ onClose }: { onClose?: () => void }) => (
     <div>
+      {/* The list's header, as the real list draws it first. */}
+      <div data-sidebar-header="true" data-testid="sidebar-header-stub" className="h-12">
+        <button type="button" data-testid="sidebar-create-menu" className="h-8 w-8" />
+      </div>
       Sidebar
       <button type="button" data-testid="sidebar-close-stub" onClick={onClose}>
         close
@@ -287,6 +299,79 @@ describe('AppLayout browser behavior', () => {
       </MemoryRouter>,
     );
     expect(document.body.textContent).toContain('Sidebar');
+  });
+
+  it('sets the channel column into the rail below the macOS traffic lights, with a curved corner', async () => {
+    await render(
+      <LayoutHarness>
+        <PageContainer title="Threads">
+          <div>Thread content</div>
+        </PageContainer>
+      </LayoutHarness>,
+    );
+    if (!document.documentElement.classList.contains('tier-full')) return;
+    const frame = document.querySelector('[data-sidebar-frame="true"]') as HTMLElement;
+    const column = document.querySelector('[data-testid="app-sidebar"]') as HTMLElement;
+    // Anywhere else the column fills its frame, square.
+    expect(column.getBoundingClientRect().top).toBe(frame.getBoundingClientRect().top);
+    expect(getComputedStyle(column).borderTopLeftRadius).toBe('0px');
+    const header = document.querySelector('[data-testid="app-shell-header"]') as HTMLElement;
+    expect(getComputedStyle(header).backgroundColor).not.toBe(getComputedStyle(frame).backgroundColor);
+    const root = document.documentElement;
+    root.classList.add('electron-mac');
+    try {
+      // In the Mac app it starts below the window's top row (clear of the
+      // lights), curves at its top corner, and the band above it is the
+      // frame's own colour, not the column's.
+      await expect.poll(() => column.getBoundingClientRect().top - frame.getBoundingClientRect().top).toBe(40);
+      expect(getComputedStyle(column).borderTopLeftRadius).toBe('12px');
+      expect(getComputedStyle(frame).backgroundColor).not.toBe(getComputedStyle(column).backgroundColor);
+      expect(column.getBoundingClientRect().left).toBe(frame.getBoundingClientRect().left);
+      // The list's header rides up into the band; the list starts at the
+      // panel's top.
+      const listHeader = document.querySelector('[data-testid="sidebar-header-stub"]') as HTMLElement;
+      expect(listHeader.getBoundingClientRect().top).toBe(frame.getBoundingClientRect().top);
+      expect(listHeader.getBoundingClientRect().bottom).toBe(column.getBoundingClientRect().top);
+    } finally {
+      root.classList.remove('electron-mac');
+    }
+  });
+
+  it('runs the macOS top row as one band: the top bar takes the strip colour, in either theme, with no line under it', async () => {
+    isElectronMacMock.mockReturnValue(true);
+    const root = document.documentElement;
+    const wasDark = root.classList.contains('dark');
+    root.classList.remove('dark');
+    try {
+      await render(
+        <LayoutHarness>
+          <PageContainer title="Threads">
+            <div>Thread content</div>
+          </PageContainer>
+        </LayoutHarness>,
+      );
+      if (!root.classList.contains('tier-full')) return;
+      root.classList.add('electron-mac');
+      const frame = document.querySelector('[data-sidebar-frame="true"]') as HTMLElement;
+      const header = document.querySelector('[data-testid="app-shell-header"]') as HTMLElement;
+      // A light app with the (default) dark sidebar: the bar wears the
+      // sidebar's palette, so it matches the dark strip, not the light chat.
+      await expect.poll(() => getComputedStyle(header).backgroundColor).toBe(getComputedStyle(frame).backgroundColor);
+      expect(getComputedStyle(header).borderBottomWidth).toBe('0px');
+      // One band: the bar is as tall as the band over the column.
+      const column = document.querySelector('[data-testid="app-sidebar"]') as HTMLElement;
+      expect(header.getBoundingClientRect().height).toBe(40);
+      expect(column.getBoundingClientRect().top - frame.getBoundingClientRect().top).toBe(40);
+      // The column and the chat meet in a straight line: no corner over it.
+      expect(getComputedStyle(column, '::before').content).toBe('none');
+      // The band is thinner than the list's usual header, so its "+" is too.
+      const plus = document.querySelector('[data-testid="sidebar-create-menu"]') as HTMLElement;
+      expect(plus.getBoundingClientRect().height).toBe(26);
+    } finally {
+      root.classList.remove('electron-mac');
+      if (wasDark) root.classList.add('dark');
+      isElectronMacMock.mockReturnValue(false);
+    }
   });
 
   it('desktop layout always shows the sidebar regardless of mobile drawer state', async () => {

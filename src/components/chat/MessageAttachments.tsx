@@ -6,7 +6,7 @@ import { iconForAttachment, isImageAttachment, isVideoAttachment, scaleToThumbna
 import { formatBytes } from '@/lib/format';
 import { canPreviewHtml } from '@/lib/html-attachment';
 import { HtmlPreviewButton } from './HtmlPreviewButton';
-import type { Attachment } from '@/types';
+import type { Attachment, ThumbSize } from '@/types';
 
 interface MessageAttachmentsProps {
   ids: string[];
@@ -20,6 +20,9 @@ interface MessageAttachmentsProps {
   postedIn?: string;
   postedAt: string;
   onContentHeightChange?: () => void;
+  // The lone thumbnail's size, from the message (thumbSize), so its box is
+  // held while the attachment itself loads.
+  thumbSize?: ThumbSize;
 }
 
 
@@ -33,6 +36,7 @@ export function MessageAttachments({
   postedIn,
   postedAt,
   onContentHeightChange,
+  thumbSize,
 }: MessageAttachmentsProps) {
   const { map, isLoading } = useAttachmentsBatch(ids, { parentID, parentType, messageID });
 
@@ -86,7 +90,7 @@ export function MessageAttachments({
         ) : (
           ids.map((id) => {
             const data = map.get(id);
-            if (!data) return <AttachmentSkeleton key={id} loading={isLoading} />;
+            if (!data) return <AttachmentSkeleton key={id} loading={isLoading} thumbSize={ids.length === 1 ? thumbSize : undefined} />;
             return <AttachmentRow key={id} att={data} onOpen={() => open(id)} />;
           })
         )}
@@ -96,11 +100,40 @@ export function MessageAttachments({
   );
 }
 
-function AttachmentSkeleton({ loading }: { loading: boolean }) {
-  if (loading) {
+function AttachmentSkeleton({ loading, thumbSize }: { loading: boolean; thumbSize?: ThumbSize }) {
+  if (loading && thumbSize) {
+    // The thumbnail's own box (ThumbnailButton's frame and size), so the
+    // picture takes exactly this space when it arrives: no layout shift.
+    const box = scaleToThumbnail(thumbSize.width, thumbSize.height);
     return (
-      <div className="flex h-12 w-64 items-center justify-center rounded-md border bg-muted/40 text-xs text-muted-foreground">
-        Loading…
+      <span
+        className="relative block max-w-xs overflow-hidden rounded-md border max-md:max-w-full"
+        role="status"
+        aria-label="Loading image"
+        data-testid="message-image-placeholder"
+      >
+        <span
+          className="block max-h-72 max-w-full animate-pulse bg-muted/40"
+          style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
+        />
+      </span>
+    );
+  }
+  if (loading) {
+    // The file row's own shape: its picture square and two lines, shimmering
+    // until the file's details arrive and the row replaces it in place.
+    return (
+      <div
+        className="flex h-12 w-64 max-w-full items-center gap-2 rounded-md border bg-background px-2 max-md:w-full"
+        role="status"
+        aria-label="Loading attachment"
+        data-testid="message-attachment-loading"
+      >
+        <span className="h-8 w-8 shrink-0 animate-pulse rounded-sm bg-muted" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="h-2.5 w-28 animate-pulse rounded bg-muted" />
+          <span className="h-2.5 w-12 animate-pulse rounded bg-muted" />
+        </span>
       </div>
     );
   }
@@ -178,7 +211,7 @@ function AttachmentRow({ att, onOpen }: { att: Attachment; onOpen: () => void })
         data-testid="message-attachment-box"
       >
         {isImage ? (
-          <span className="relative h-8 w-8 shrink-0">
+          <span className="relative h-8 w-8 shrink-0 rounded-sm bg-muted">
             <img
               src={att.squareThumbnailURL}
               alt=""

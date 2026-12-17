@@ -55,6 +55,52 @@ afterEach(async () => {
 });
 
 describe('MessageAttachments browser', () => {
+  it("holds a lone image's thumbnail box while it loads, so the image takes exactly that space", async () => {
+    // 1182×324 scales to the thumbnail's box; a picture of that shape stands
+    // in for the thumbnail (a real one has its file's proportions).
+    const thumbSize = { width: 1182, height: 324 };
+    const pixel = `data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='1182' height='324'/>")}`;
+    batch = { map: new Map(), isLoading: true };
+    const loading = await mount(
+      <div style={{ width: 800 }}>
+        <MessageAttachments ids={['a-1']} thumbSize={thumbSize} {...base()} />
+      </div>,
+    );
+    const placeholder = loading.getByTestId('message-image-placeholder');
+    await expect.element(placeholder).toBeVisible();
+    const held = placeholder.element().getBoundingClientRect();
+    expect(document.querySelector('[data-testid="message-attachment-loading"]')).toBeNull();
+    await loading.unmount();
+    mounted.pop();
+
+    batch = {
+      map: mapOf(att({ contentType: 'image/png', filename: 'chart.png', thumbnailURL: pixel, width: thumbSize.width, height: thumbSize.height })),
+      isLoading: false,
+    };
+    const loaded = await mount(
+      <div style={{ width: 800 }}>
+        <MessageAttachments ids={['a-1']} thumbSize={thumbSize} {...base()} />
+      </div>,
+    );
+    const thumb = loaded.getByTestId('message-image-thumb');
+    await expect.element(thumb).toBeVisible();
+    const shown = thumb.element().getBoundingClientRect();
+    expect(Math.round(shown.width)).toBe(Math.round(held.width));
+    expect(Math.round(shown.height)).toBe(Math.round(held.height));
+  });
+
+  it('keeps the plain loading row when the message has no thumbnail size, or holds several files', async () => {
+    batch = { map: new Map(), isLoading: true };
+    const screen = await mount(<MessageAttachments ids={['a-1']} {...base()} />);
+    await expect.element(screen.getByRole('status', { name: 'Loading attachment' })).toBeVisible();
+    expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
+    await screen.unmount();
+    mounted.pop();
+    const two = await mount(<MessageAttachments ids={['a-1', 'a-2']} thumbSize={{ width: 10, height: 10 }} {...base()} />);
+    await expect.element(two.getByRole('status', { name: 'Loading attachment' }).first()).toBeVisible();
+    expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
+  });
+
   it('renders nothing when there are no attachment ids', async () => {
     await mount(<MessageAttachments ids={[]} {...base()} />);
     expect(document.querySelector('[data-testid="lightbox"]')).toBeNull();
@@ -178,10 +224,19 @@ describe('MessageAttachments browser', () => {
     expect(openSpy).toHaveBeenCalledWith('doc');
   });
 
-  it('shows a loading skeleton while attachment metadata is still fetching', async () => {
+  it('shows a row-shaped skeleton, the same size as the file row, while attachment metadata is still fetching', async () => {
     batch = { map: new Map(), isLoading: true };
-    const screen = await mount(<MessageAttachments ids={['pending']} {...base()} />);
-    await expect.element(screen.getByText('Loading…')).toBeVisible();
+    const loading = await mount(<MessageAttachments ids={['a-1', 'a-2']} {...base()} />);
+    const skeleton = loading.getByRole('status', { name: 'Loading attachment' }).first();
+    await expect.element(skeleton).toBeVisible();
+    const held = skeleton.element().getBoundingClientRect();
+    await loading.unmount();
+    mounted.pop();
+    batch = { map: mapOf(att({ id: 'a-1', filename: 'one.pdf' }), att({ id: 'a-2', filename: 'two.pdf' })), isLoading: false };
+    const loaded = await mount(<MessageAttachments ids={['a-1', 'a-2']} {...base()} />);
+    const row = loaded.getByTestId('message-attachment-box').first().element().parentElement!.getBoundingClientRect();
+    expect(Math.round(row.width)).toBe(Math.round(held.width));
+    expect(Math.round(row.height)).toBe(Math.round(held.height));
   });
 
   it('shows an unavailable placeholder when metadata resolves but the row is missing', async () => {
