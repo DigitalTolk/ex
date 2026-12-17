@@ -324,10 +324,10 @@ describe('MessageAttachments', () => {
     expect(screen.getByTestId('image-lightbox')).toHaveClass('pt-[calc(2.75rem+1.5rem)]');
   });
 
-  it('shows a "Loading…" skeleton while the batch is in flight', () => {
+  it('shows a row-shaped loading skeleton while the batch is in flight', () => {
     useAttachmentsBatchMock.mockReturnValue({ map: new Map(), isLoading: true });
     render(<MessageAttachments {...baseProps} ids={['a-3']} />);
-    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading attachment' })).toBeInTheDocument();
   });
 
   it('shows the "Attachment unavailable" skeleton when the batch has resolved without the id', () => {
