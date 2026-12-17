@@ -120,9 +120,20 @@ function AttachmentSkeleton({ loading, thumbSize }: { loading: boolean; thumbSiz
     );
   }
   if (loading) {
+    // The file row's own shape: its picture square and two lines, shimmering
+    // until the file's details arrive and the row replaces it in place.
     return (
-      <div className="flex h-12 w-64 items-center justify-center rounded-md border bg-muted/40 text-xs text-muted-foreground">
-        Loading…
+      <div
+        className="flex h-12 w-64 max-w-full items-center gap-2 rounded-md border bg-background px-2 max-md:w-full"
+        role="status"
+        aria-label="Loading attachment"
+        data-testid="message-attachment-loading"
+      >
+        <span className="h-8 w-8 shrink-0 animate-pulse rounded-sm bg-muted" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span className="h-2.5 w-28 animate-pulse rounded bg-muted" />
+          <span className="h-2.5 w-12 animate-pulse rounded bg-muted" />
+        </span>
       </div>
     );
   }
@@ -200,7 +211,7 @@ function AttachmentRow({ att, onOpen }: { att: Attachment; onOpen: () => void })
         data-testid="message-attachment-box"
       >
         {isImage ? (
-          <span className="relative h-8 w-8 shrink-0">
+          <span className="relative h-8 w-8 shrink-0 rounded-sm bg-muted">
             <img
               src={att.squareThumbnailURL}
               alt=""

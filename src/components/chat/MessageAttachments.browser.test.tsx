@@ -69,7 +69,7 @@ describe('MessageAttachments browser', () => {
     const placeholder = loading.getByTestId('message-image-placeholder');
     await expect.element(placeholder).toBeVisible();
     const held = placeholder.element().getBoundingClientRect();
-    expect(document.body.textContent).not.toContain('Loading…');
+    expect(document.querySelector('[data-testid="message-attachment-loading"]')).toBeNull();
     await loading.unmount();
     mounted.pop();
 
@@ -92,12 +92,12 @@ describe('MessageAttachments browser', () => {
   it('keeps the plain loading row when the message has no thumbnail size, or holds several files', async () => {
     batch = { map: new Map(), isLoading: true };
     const screen = await mount(<MessageAttachments ids={['a-1']} {...base()} />);
-    await expect.element(screen.getByText('Loading…')).toBeVisible();
+    await expect.element(screen.getByRole('status', { name: 'Loading attachment' })).toBeVisible();
     expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
     await screen.unmount();
     mounted.pop();
     const two = await mount(<MessageAttachments ids={['a-1', 'a-2']} thumbSize={{ width: 10, height: 10 }} {...base()} />);
-    await expect.element(two.getByText('Loading…').first()).toBeVisible();
+    await expect.element(two.getByRole('status', { name: 'Loading attachment' }).first()).toBeVisible();
     expect(document.querySelector('[data-testid="message-image-placeholder"]')).toBeNull();
   });
 
@@ -224,10 +224,19 @@ describe('MessageAttachments browser', () => {
     expect(openSpy).toHaveBeenCalledWith('doc');
   });
 
-  it('shows a loading skeleton while attachment metadata is still fetching', async () => {
+  it('shows a row-shaped skeleton, the same size as the file row, while attachment metadata is still fetching', async () => {
     batch = { map: new Map(), isLoading: true };
-    const screen = await mount(<MessageAttachments ids={['pending']} {...base()} />);
-    await expect.element(screen.getByText('Loading…')).toBeVisible();
+    const loading = await mount(<MessageAttachments ids={['a-1', 'a-2']} {...base()} />);
+    const skeleton = loading.getByRole('status', { name: 'Loading attachment' }).first();
+    await expect.element(skeleton).toBeVisible();
+    const held = skeleton.element().getBoundingClientRect();
+    await loading.unmount();
+    mounted.pop();
+    batch = { map: mapOf(att({ id: 'a-1', filename: 'one.pdf' }), att({ id: 'a-2', filename: 'two.pdf' })), isLoading: false };
+    const loaded = await mount(<MessageAttachments ids={['a-1', 'a-2']} {...base()} />);
+    const row = loaded.getByTestId('message-attachment-box').first().element().parentElement!.getBoundingClientRect();
+    expect(Math.round(row.width)).toBe(Math.round(held.width));
+    expect(Math.round(row.height)).toBe(Math.round(held.height));
   });
 
   it('shows an unavailable placeholder when metadata resolves but the row is missing', async () => {
