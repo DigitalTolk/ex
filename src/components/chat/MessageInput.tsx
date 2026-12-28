@@ -9,6 +9,8 @@ import { dispatchEditMessage } from '@/lib/window-events';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAutoFocusTextInput, useSubmitOnEnter } from '@/hooks/useHardwareKeyboard';
 import { ComposerToolbar } from './ComposerToolbar';
+import { ScheduledStrip } from './ScheduledStrip';
+import type { ScheduledMessage } from '@/types';
 import { ComposerLinkDialog } from './ComposerLinkDialog';
 import { useCancelOnOutsidePointer } from './useCancelOnOutsidePointer';
 import { useComposerDraft } from './useComposerDraft';
@@ -35,6 +37,8 @@ export interface MessageInputHandle {
   uploadFiles: (files: File[]) => Promise<void>;
 }
 
+const NO_SCHEDULED: ScheduledMessage[] = [];
+
 interface MessageInputProps {
   // An edit's save returns its promise; the text stays until it lands.
   onSend: (value: MessageInputValue) => void | Promise<unknown>;
@@ -42,9 +46,9 @@ interface MessageInputProps {
   // once scheduled (the composer then clears like a send); rejects to keep
   // the text.
   onSchedule?: (value: MessageInputValue, sendAt: Date) => Promise<void>;
-  // How many messages are scheduled from this composer's chat or thread — a
-  // quiet link to them sits beside Send.
-  scheduledCount?: number;
+  // The messages scheduled from this composer's chat or thread, soonest
+  // first: a quiet link beside Send, on a phone a strip atop the box.
+  scheduled?: ScheduledMessage[];
   onCancel?: () => void;
   disabled?: boolean;
   placeholder?: string;
@@ -101,7 +105,7 @@ interface MessageInputProps {
 export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(function MessageInput({
   onSend,
   onSchedule,
-  scheduledCount = 0,
+  scheduled = NO_SCHEDULED,
   onCancel,
   disabled = false,
   placeholder = 'Type a message...',
@@ -241,7 +245,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
       gifKey={gifKey}
       isUploading={isUploading}
       showSend={showToolbarSend}
-      scheduledCount={scheduledCount}
+      scheduledCount={isMobile ? 0 : scheduled.length}
       canSend={canSend}
       submitLabel={submitLabel}
       onOpenLinkDialog={linkDialog.openDialog}
@@ -357,6 +361,20 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           </div>
         )}
         <div className="rounded-2xl border border-border-strong/50 bg-typing-field shadow-sm transition-colors focus-within:border-border-strong mobile:overflow-hidden mobile:rounded-[1.75rem]" data-message-composer>
+        {isMobile && scheduled.length > 0 && (
+          // Phone: opens and closes with the toolbar, so the idle composer
+          // stays one slim row.
+          <div
+            className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+              showToolbar ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+            }`}
+            inert={showToolbar ? undefined : true}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <ScheduledStrip messages={scheduled} />
+            </div>
+          </div>
+        )}
         {drafts.length > 0 && (
           <div className="flex flex-wrap gap-1.5 border-b p-2" aria-label="Draft attachments">
             {drafts.map((d) => (

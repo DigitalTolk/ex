@@ -378,7 +378,7 @@ export function ConversationView() {
               ref={inputRef}
               onSend={activeEditingMessage ? handleEditMessage : handleSendMessage}
               onSchedule={schedule.onSchedule}
-              scheduledCount={schedule.scheduledCount}
+              scheduled={schedule.scheduled}
               onCancel={activeEditingMessage ? () => setEditingMessage(null) : undefined}
               disabled={!!activeEditingMessage && editSaving}
               placeholder={activeEditingMessage ? 'Edit message...' : `Write to ${title}`}

@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
@@ -113,8 +113,8 @@ export function useSendScheduledNow() {
 }
 
 // useComposerSchedule wires a composer for "send later": its onSchedule (with
-// a "Scheduled for …" confirmation that opens the Scheduled list) and how
-// many messages are already scheduled from this chat or thread.
+// a "Scheduled for …" confirmation that opens the Scheduled list) and the
+// messages already scheduled from this chat or thread, soonest first.
 export function useComposerSchedule(scope: {
   parentID?: string;
   parentType: 'channel' | 'conversation';
@@ -140,5 +140,6 @@ export function useComposerSchedule(scope: {
     },
     [schedule, parentID, parentType, parentMessageID, navigate],
   );
-  return { onSchedule, scheduledCount: scheduledFor(data, parentID, parentMessageID).length };
+  const scheduled = useMemo(() => scheduledFor(data, parentID, parentMessageID), [data, parentID, parentMessageID]);
+  return { onSchedule, scheduled };
 }
