@@ -399,7 +399,7 @@ export function ThreadCard({ summary, title, deepLink, currentUserId, unread = f
           ref={inputRef}
           onSend={activeEditingMessage ? handleEditMessage : handleReply}
           onSchedule={schedule.onSchedule}
-          scheduledCount={schedule.scheduledCount}
+          scheduled={schedule.scheduled}
           onCancel={activeEditingMessage ? () => setEditingMessage(null) : undefined}
           submitLabel={activeEditingMessage ? 'Save' : undefined}
           disabled={!!activeEditingMessage && editSaving}

@@ -94,7 +94,7 @@ describe('MessageInput - file upload', () => {
     const clickSpy = vi.spyOn(camera, 'click');
     // Shown only on touch screens; a desktop browser would offer files instead.
     const button = screen.getByLabelText('Take photo');
-    expect(button).toHaveClass('hidden', 'touch:flex', 'touch:max-[359px]:hidden');
+    expect(button).toHaveClass('hidden', 'touch:min-[360px]:flex');
     await user.click(button);
     expect(clickSpy).toHaveBeenCalled();
 

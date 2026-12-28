@@ -138,7 +138,7 @@ describe('useComposerSchedule', () => {
     qc.setQueryData(queryKeys.scheduledMessages(), [sm(), sm({ id: 's-2', parentMessageID: 'root' })]);
     vi.mocked(apiFetch).mockResolvedValue(sm());
     const { result } = renderHook(() => useComposerSchedule({ parentID: 'ch-1', parentType: 'channel' }), { wrapper });
-    expect(result.current.scheduledCount).toBe(1);
+    expect(result.current.scheduled).toHaveLength(1);
     await act(() => result.current.onSchedule({ body: 'hi', attachmentIDs: [] }, new Date(Date.now() + 3_600_000)));
     expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Scheduled for /), 'success', expect.any(Object));
     act(() => toast.mock.calls[0][2].onActivate());

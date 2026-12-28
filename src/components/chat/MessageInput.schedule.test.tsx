@@ -4,6 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { MessageInput } from './MessageInput';
 import { SCHEDULE_PRESETS } from '@/lib/schedule-times';
+import type { ScheduledMessage } from '@/types';
+
+const queued = (id: string): ScheduledMessage => ({
+  id, userID: 'u-1', parentID: 'ch-1', parentType: 'channel', body: 'Later', sendAt: '2030-01-02T09:00:00Z',
+  state: 'pending', createdAt: '2029-01-01T09:00:00Z', updatedAt: '2029-01-01T09:00:00Z',
+});
 
 vi.mock('@/components/ui/dropdown-menu');
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn().mockResolvedValue([]) }));
@@ -129,7 +135,7 @@ describe('MessageInput — send later', () => {
   });
 
   it('shows how many messages are scheduled here, linking to them', () => {
-    render(<MessageInput onSend={vi.fn()} onSchedule={vi.fn()} scheduledCount={2} />);
+    render(<MessageInput onSend={vi.fn()} onSchedule={vi.fn()} scheduled={[queued('s1'), queued('s2')]} />);
     const link = screen.getByTestId('composer-scheduled-link');
     expect(link).toHaveTextContent('2 scheduled');
     expect(link).toHaveAttribute('href', '/drafts?tab=scheduled');

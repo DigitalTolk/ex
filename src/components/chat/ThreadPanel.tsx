@@ -650,7 +650,7 @@ export function ThreadPanel({
             ref={inputRef}
             onSend={activeEditingMessage ? handleEditMessage : handleReply}
             onSchedule={schedule.onSchedule}
-            scheduledCount={schedule.scheduledCount}
+            scheduled={schedule.scheduled}
             onCancel={activeEditingMessage ? () => setEditingMessage(null) : undefined}
             disabled={!!activeEditingMessage && editSaving}
             placeholder={activeEditingMessage ? 'Edit message...' : 'Reply...'}
