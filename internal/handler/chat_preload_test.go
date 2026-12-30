@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/DigitalTolk/ex/internal/auth"
-	"github.com/DigitalTolk/ex/internal/middleware"
 	"github.com/DigitalTolk/ex/internal/model"
 	"github.com/DigitalTolk/ex/internal/service"
 )
@@ -41,11 +40,15 @@ func setupChatPreload(t *testing.T) *chatPreloadEnv {
 
 	jwtMgr := auth.NewJWTManager("test-chat-preload-secret", 15*time.Minute, time.Hour)
 	token := makeTokenForUser(jwtMgr, &model.User{ID: "u-1", Email: "u-1@example.com", SystemRole: model.SystemRoleMember})
+	router := NewRouter(&Deps{
+		Auth: &AuthHandler{}, User: &UserHandler{}, Channel: &ChannelHandler{}, Conversation: &ConversationHandler{}, WS: &WSHandler{},
+		JWT: jwtMgr, AppVersion: "test", ChatPreload: h,
+	})
 	return &chatPreloadEnv{members: members, messages: messages, get: func(query string) (int, []map[string]any) {
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/chats/preload?"+query, nil)
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
-		middleware.Auth(jwtMgr)(http.HandlerFunc(h.Get)).ServeHTTP(rec, req)
+		router.ServeHTTP(rec, req)
 		var body struct {
 			Chats []map[string]any `json:"chats"`
 		}

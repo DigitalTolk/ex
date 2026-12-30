@@ -18,6 +18,8 @@ const SAMPLE: Message = {
 
 const SAMPLE_PAGES = [{ items: [SAMPLE] }];
 const NO_USERS = {};
+/* v8 ignore next -- never called: the sample is inert and has no older page, so nothing sends or loads */
+/* istanbul ignore next -- never called: the sample is inert and has no older page, so nothing sends or loads */
 const ignore = () => undefined;
 
 // ChatWarmUp draws a message and the message box once, out of sight, while a
