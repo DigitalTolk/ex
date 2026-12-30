@@ -43,10 +43,9 @@ export async function prefetchChats(qc: QueryClient, chats: readonly ChatRef[]):
   if (missing.length === 0) return;
   const ids = (kind: ChatKind) => missing.filter((c) => c.kind === kind).map((c) => c.id).join(',');
   const params = new URLSearchParams({ channels: ids('channel'), conversations: ids('conversation') });
-  const answer = apiFetch<{ chats: PreloadedChat[] }>(`/api/v1/chats/preload?${params}`).then(
-    ({ chats: loaded }) => new Map(loaded.map((chat) => [chat.id, chat])),
-    () => new Map<string, PreloadedChat>(),
-  );
+  const answer = apiFetch<{ chats: PreloadedChat[] }>(`/api/v1/chats/preload?${params}`)
+    .then(({ chats: loaded }) => new Map(loaded.map((chat) => [chat.id, chat])))
+    .catch(() => new Map<string, PreloadedChat>());
   await Promise.all(missing.map((chat) => fileChat(qc, chat, answer)));
   const people = sortedUserIDs(collectMessageUserIDs(missing.flatMap(({ kind, id }) => newestMessages(qc, kind, id))));
   if (people.length > 0) await qc.prefetchQuery({ ...usersBatchQuery(qc, people), retry: 1 });
@@ -79,16 +78,23 @@ async function fileChat(qc: QueryClient, { kind, id }: ChatRef, answer: Promise<
       retry: (failures: number) => failures < 1 && watched(),
     };
   };
-  const conversation = conversationQuery(id);
-  const channel = channelBySlugQuery(slugOfChannel(qc, id));
   const page = ahead(messages.queryKey, (chat) => receiveWindow(qc, kind, id, chat.messages), messages.queryFn);
   await Promise.all([
     // Messages that arrive before the answer does are added to it.
     qc.prefetchInfiniteQuery({ ...messages, ...page, queryFn: (ctx) => withArrivals(id, () => page.queryFn(ctx)) }),
-    kind === 'conversation'
-      ? qc.prefetchQuery({ ...conversation, ...ahead(conversation.queryKey, (chat) => chat.conversation as Conversation, conversation.queryFn) })
-      : qc.prefetchQuery({ ...channel, ...ahead(channel.queryKey, (chat) => chat.channel as Channel, channel.queryFn) }),
+    fileDetails(),
   ]);
+
+  async function fileDetails() {
+    const conversation = conversationQuery(id);
+    const channel = channelBySlugQuery(slugOfChannel(qc, id));
+    // Details in memory stay: the chat may be open at an older message, and
+    // failing to load them again would put an error in its place.
+    if (qc.getQueryData((kind === 'conversation' ? conversation : channel).queryKey)) return;
+    await (kind === 'conversation'
+      ? qc.prefetchQuery({ ...conversation, ...ahead(conversation.queryKey, (chat) => chat.conversation as Conversation, conversation.queryFn) })
+      : qc.prefetchQuery({ ...channel, ...ahead(channel.queryKey, (chat) => chat.channel as Channel, channel.queryFn) }));
+  }
 }
 
 // prefetchChat loads the one chat the user is about to open, and the cards in

@@ -62,7 +62,8 @@ const messages = Array.from({ length: 30 }, (_, i) => ({
 // A thread on the newest message, with more replies than fit on screen.
 const THREAD_ROOT_ID = LAST_ID;
 const threadReplies = Array.from({ length: 25 }, (_, i) => ({
-  id: `r-${String(i).padStart(2, '0')}`,
+  // Before the sent reply's m-sent, as real ids run in time order.
+  id: `m-r-${String(i).padStart(2, '0')}`,
   parentID: DM_ID,
   parentType: 'conversation',
   parentMessageID: THREAD_ROOT_ID,
@@ -285,13 +286,13 @@ describe.skipIf(window.__EX_FORCE_DEVICE__ === 'desktop')('a phone thread with t
   // The thread's own list and composer, not the chat's behind it.
   const panel = () => laidOut('aside[aria-label="Thread"]')!;
   const inPanel = (selector: string) => panel().querySelector<HTMLElement>(selector)!;
-  const scroller = () => inPanel('[data-message-id="r-24"]').closest<HTMLElement>('.overflow-y-auto')!;
+  const scroller = () => inPanel('[data-message-id="m-r-24"]').closest<HTMLElement>('.overflow-y-auto')!;
   const reply = (text: string) =>
     Array.from(panel().querySelectorAll<HTMLElement>('[data-message-id]')).find((el) => el.textContent?.includes(text));
 
   it('shows the reply just sent once a tap on the replies above puts the keyboard away', async () => {
     renderChat(`/conversation/${DM_ID}?thread=${THREAD_ROOT_ID}`);
-    await vi.waitFor(() => expect(laidOut('aside[aria-label="Thread"] [data-message-id="r-24"]')).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(laidOut('aside[aria-label="Thread"] [data-message-id="m-r-24"]')).not.toBeNull(), { timeout: 5000 });
     await expect.poll(() => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight).toBeLessThanOrEqual(2);
 
     inPanel('[data-message-composer] [contenteditable="true"]').focus();

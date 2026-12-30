@@ -653,6 +653,8 @@ describe('conversation route (full route, real browser)', () => {
     });
     const screen = await renderRoute(`/conversation/${DM_ID}`);
     await expect.element(screen.getByText('hello from alice')).toBeVisible();
+    // The first paint's copy of the row takes no pointer; the list's own does.
+    await expect.poll(() => document.querySelector('[data-testid="message-list-first-paint"]')).toBeNull();
     // The toolbar mounts on hover.
     await hoverRow(document.querySelector('[data-message-id]'));
     await vi.waitFor(() => {
@@ -775,7 +777,8 @@ describe('conversation route (full route, real browser)', () => {
       threadReplies: {
         'm-root': Array.from({ length: 30 }, (_, i) =>
           aliceMessage(DM_ID, {
-            id: `r-${String(i).padStart(3, '0')}`,
+            // Before the sent reply's m-sent-1, as real ids run in time order.
+            id: `m-r-${String(i).padStart(3, '0')}`,
             parentMessageID: 'm-root',
             body: `reply ${i}`,
             createdAt: new Date(Date.UTC(2026, 4, 1, 11, i + 1)).toISOString(),
@@ -790,6 +793,7 @@ describe('conversation route (full route, real browser)', () => {
 
     await sendDroppedImage(screen, screen.getByText('reply 29').element() as HTMLElement, scroller);
     await expect.poll(() => distanceFromBottom(scroller)).toBeLessThan(4);
+    expect([...scroller.querySelectorAll('[data-message-id]')].at(-1)?.getAttribute('data-message-id')).toBe('m-sent-1');
   });
 
   it('routes dropped files into the composer upload pipeline', async () => {

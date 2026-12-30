@@ -110,6 +110,9 @@ describe('prefetchChats', () => {
         return answer(String(url));
       });
     }],
+    ['whose answer has no chats in it', () => {
+      vi.mocked(apiFetch).mockImplementation(async (url) => (String(url).includes('/chats/preload') ? [] : answer(String(url))));
+    }],
   ])('a chat %s is asked for as usual, but only when someone looks at it', async (_what, arrange) => {
     arrange();
     await prefetchChats(qc, [{ kind: 'channel', id: 'ch-1' }]);
@@ -123,6 +126,17 @@ describe('prefetchChats', () => {
     expect(shown('channel', 'ch-1')).toEqual(['m-1']);
     expect(calls()).toContain('/api/v1/channels/ch-1/messages?limit=50&files=1');
     close();
+  });
+
+  it.each<[ChatKind, string, readonly unknown[]]>([
+    ['conversation', 'dm-1', conversationQuery('dm-1').queryKey],
+    ['channel', 'ch-1', channelBySlugQuery('design-review').queryKey],
+  ])('a %s whose details are in memory keeps them when loading its messages fails', async (kind, id, details) => {
+    qc.setQueryData(details, { id }, { updatedAt: 1 });
+    vi.mocked(apiFetch).mockRejectedValue(new Error('offline'));
+    await prefetchChats(qc, [{ kind, id }]);
+    // An error here would put the error page in place of the open chat.
+    expect(qc.getQueryState(details)).toMatchObject({ status: 'success', error: null, data: { id } });
   });
 
   it('a chat left out is not asked for once the caches were emptied (signed out)', async () => {
