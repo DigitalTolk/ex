@@ -190,6 +190,8 @@ describe.skipIf(window.__EX_FORCE_DEVICE__ === 'desktop')('the phone chat with t
   async function openChat() {
     renderChat();
     await vi.waitFor(() => expect(laidOut(`[data-message-id="${LAST_ID}"]`)).not.toBeNull(), { timeout: 5000 });
+    // The first paint has made way for the list, which is what scrolls.
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="message-list-first-paint"]')).toBeNull(), { timeout: 5000 });
     const scroller = laidOut('[data-testid="virtuoso-scroller"]')!;
     await vi.waitFor(() => {
       expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeLessThanOrEqual(2);

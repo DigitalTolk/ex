@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/DigitalTolk/ex/internal/model"
 )
@@ -28,6 +29,10 @@ func (e *CommandUserError) Error() string { return "command: " + e.Message }
 type CommandInfo struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	// Form names the dialog a client opens before running the command, to
+	// collect its CommandOptions. A client that doesn't know it runs the
+	// command straight away, without options.
+	Form string `json:"form,omitempty"`
 }
 
 // CommandRequest carries the invocation context of a slash command: who ran
@@ -36,11 +41,27 @@ type CommandRequest struct {
 	UserID     string
 	ParentID   string
 	ParentType string // ParentChannel or ParentConversation
+	Options    CommandOptions
+}
+
+// CommandOptions are the choices made in a command's form; all optional.
+type CommandOptions struct {
+	Title string `json:"title"`
+	// StartAt schedules it for later; nil is now.
+	StartAt *time.Time `json:"startAt"`
+	// RemindBefore is when to remind everyone, in minutes before StartAt.
+	RemindBefore []int `json:"remindBefore"`
+	// UserIDs are the only people of the chat it is for; none is everyone.
+	UserIDs []string `json:"userIDs"`
+	// ExcludedUserIDs are left out when it is for everyone.
+	ExcludedUserIDs []string `json:"excludedUserIDs"`
 }
 
 // Command is one executable slash command. Run returns the message the
 // command posted into the chat (commands surface their result in-channel so
-// every member sees it via the normal message.new fan-out).
+// every member sees it via the normal message.new fan-out). A command that did
+// its job but not all of it returns the message with a CommandUserError saying
+// what's missing: it must not be run again.
 type Command interface {
 	Info() CommandInfo
 	Run(ctx context.Context, req CommandRequest) (*model.Message, error)
@@ -92,9 +113,9 @@ func (s *CommandService) Run(ctx context.Context, name string, req CommandReques
 		return nil, fmt.Errorf("command: unknown parent type %q: %w", req.ParentType, ErrForbidden)
 	}
 	msg, err := cmd.Run(ctx, req)
-	if err != nil {
+	if err != nil && msg == nil {
 		return nil, err
 	}
 	clearSentDraft(ctx, s.drafts, draftScope{userID: req.UserID, parentID: req.ParentID, parentType: req.ParentType})
-	return msg, nil
+	return msg, err
 }

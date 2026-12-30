@@ -29,6 +29,23 @@ describe('a webhook card in a real browser', () => {
     expect(icon.stroke).toBe(getComputedStyle(document.body).backgroundColor);
   });
 
+  // Its height used to come with the picture itself, moving the chat.
+  it('keeps the space of a picture that has not loaded', async () => {
+    const image_url = 'https://example.invalid/never.png';
+    await render(
+      <div style={{ width: 800 }}>
+        <MessageRichAttachments
+          attachments={[
+            { title: 'Tall', image_url, image_width: 640, image_height: 640 },
+            { title: 'Small', image_url, image_width: 120, image_height: 60 },
+          ]}
+        />
+      </div>,
+    );
+    const sizes = Array.from(document.querySelectorAll<HTMLImageElement>('img[width]')).map((i) => [i.offsetWidth, i.offsetHeight]);
+    expect(sizes).toEqual([[300, 300], [120, 60]]);
+  });
+
   it('gives a card with no colour the ordinary border and no corner mark', async () => {
     await render(<MessageRichAttachments attachments={[{ title: 'Nightly report' }]} />);
     const s = card();

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -47,13 +48,12 @@ type stubMeetingSender struct {
 	gotBody string
 	gotType string
 	gotID   string
+
+	gotMeeting *model.Meeting
 }
 
-func (s *stubMeetingSender) SendNoIndex(_ context.Context, userID, parentID, parentType, body, parentMessageID string, _ ...string) (*model.Message, error) {
-	s.gotUser, s.gotID, s.gotType, s.gotBody = userID, parentID, parentType, body
-	if parentMessageID != "" {
-		return nil, errors.New("commands must post top-level messages")
-	}
+func (s *stubMeetingSender) SendMeeting(_ context.Context, userID, parentID, parentType, body string, meeting *model.Meeting, _ []string) (*model.Message, error) {
+	s.gotUser, s.gotID, s.gotType, s.gotBody, s.gotMeeting = userID, parentID, parentType, body, meeting
 	return s.msg, s.err
 }
 
@@ -94,6 +94,7 @@ type teamsMeetingEnv struct {
 	memberships   *mockMembershipStore
 	conversations *mockConversationStore
 	channels      *mockChannelStore
+	reminders     *stubMeetingReminders
 }
 
 func setupTeamsMeeting() *teamsMeetingEnv {
@@ -107,6 +108,7 @@ func setupTeamsMeeting() *teamsMeetingEnv {
 		memberships:   newMockMembershipStore(),
 		conversations: newMockConversationStore(),
 		channels:      newMockChannelStore(),
+		reminders:     &stubMeetingReminders{},
 	}
 	env.cmd = NewTeamsMeetingCommand(TeamsMeetingDeps{
 		Meetings:      env.meetings,
@@ -115,6 +117,7 @@ func setupTeamsMeeting() *teamsMeetingEnv {
 		Memberships:   env.memberships,
 		Conversations: env.conversations,
 		Channels:      env.channels,
+		Reminders:     env.reminders,
 	})
 	return env
 }
@@ -172,6 +175,10 @@ func TestTeamsMeetingChannelHappyPath(t *testing.T) {
 	}
 	if !strings.Contains(env.sender.gotBody, "[Join the meeting](https://teams.microsoft.com/l/meetup-join/xyz)") {
 		t.Errorf("body = %q, want markdown join link", env.sender.gotBody)
+	}
+	// The card's data: who is counted as invited is who is on the guest list.
+	if want := (model.Meeting{JoinURL: "https://teams.microsoft.com/l/meetup-join/xyz", Invited: 1}); env.sender.gotMeeting == nil || !reflect.DeepEqual(*env.sender.gotMeeting, want) {
+		t.Errorf("meeting = %+v, want %+v", env.sender.gotMeeting, want)
 	}
 	// Channel meetings lead with @all so every member is alerted through the
 	// normal notification pipeline (popup + deferred mobile push), subject to

@@ -65,6 +65,20 @@ describe('window-events — edit message handlers', () => {
     dispatchEditMessage({ messageId: 'm-3' });
     expect(newHandler).toHaveBeenCalled();
   });
+
+  // A message arriving while its list first paints is on screen twice, and the
+  // copy that goes may have registered last.
+  it('the row that stays can still be edited once its copy is gone', () => {
+    const row = vi.fn();
+    const unsubscribeRow = registerEditMessageHandler('m-4', row);
+    const unsubscribeCopy = registerEditMessageHandler('m-4', vi.fn());
+    unsubscribeCopy();
+    unsubscribeCopy();
+    dispatchEditMessage({ messageId: 'm-4' });
+    expect(row).toHaveBeenCalledTimes(1);
+    unsubscribeRow();
+    unsubscribeRow();
+  });
 });
 
 describe('window-events — focus composer', () => {

@@ -230,12 +230,14 @@ describe('useWebSocket - extra coverage', () => {
     expect(cb).not.toHaveBeenCalled();
   });
 
-  it('does NOT call onReconnect on the first successful open', async () => {
+  it('calls onFirstOpen, not onReconnect, on the first successful open', async () => {
     const onReconnect = vi.fn();
-    renderHook(() => useWebSocket(withHandlers({ onReconnect, enabled: true })));
+    const onFirstOpen = vi.fn();
+    renderHook(() => useWebSocket(withHandlers({ onReconnect, onFirstOpen, enabled: true })));
     await flushConnect();
     MockWebSocket.instances[0].simulateOpen();
     expect(onReconnect).not.toHaveBeenCalled();
+    expect(onFirstOpen).toHaveBeenCalledTimes(1);
   });
 
   it('calls onReconnect when the socket re-opens after a close', async () => {

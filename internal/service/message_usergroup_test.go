@@ -69,7 +69,7 @@ func TestMessageService_AgentPostsKeepTypedHandles(t *testing.T) {
 
 	// An agent posting on someone's behalf (author ≠ accessor) never turns a
 	// handle into a ping.
-	msg, err := svc.send(context.Background(), "agent-1", "user-1", "ch1", ParentChannel, "ask @oncall", "", false)
+	msg, err := svc.send(context.Background(), "agent-1", "user-1", "ch1", ParentChannel, "ask @oncall", "", nil)
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}

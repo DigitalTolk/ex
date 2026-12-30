@@ -2,33 +2,30 @@ import {
   useInfiniteQuery,
   useMutation,
   useQueryClient,
-  type InfiniteData,
   type QueryClient,
+  type Query,
   type QueryKey,
 } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { currentLayoutTier } from '@/lib/device';
 import { queryKeys, parentPath } from '@/lib/query-keys';
+import {
+  fetchMessageWindow,
+  messagesQuery,
+  type ChatKind,
+  type MessageInfiniteData,
+  type MessagePageParam,
+  type MessageWindow,
+} from '@/lib/chat-queries';
+import { holdReaction, withPendingReactions, withReaction } from '@/lib/pending-reactions';
+import { noteArrival, noteChange } from '@/lib/tail-loads';
+import { showToast } from '@/lib/toast';
 import { condemnDraftForSend, removeDraftScopeFromCache } from '@/hooks/useDrafts';
 import { markLocalUserStateWrite } from '@/hooks/useUserState';
 import { useCallback } from 'react';
 import type { Message } from '@/types';
 
-export interface MessageWindow {
-  items: Message[];
-  hasMoreOlder: boolean;
-  hasMoreNewer: boolean;
-  oldestID?: string;
-  newestID?: string;
-}
-
-// PageParam encodes which direction (and from which cursor) to fetch.
-// `kind: 'tail'` is the initial latest-first page; `around` seeds a
-// window centred on a deep-link target.
-export type MessagePageParam =
-  | { kind: 'tail' }
-  | { kind: 'older'; cursor: string }
-  | { kind: 'newer'; after: string }
-  | { kind: 'around'; msgId: string; before: number; after: number };
+export type { MessagePageParam, MessageWindow };
 
 function messagePath(opts: { channelId?: string; conversationId?: string; messageId: string }): string {
   if (opts.channelId) return `/api/v1/channels/${opts.channelId}/messages/${opts.messageId}`;
@@ -36,86 +33,20 @@ function messagePath(opts: { channelId?: string; conversationId?: string; messag
   throw new Error('messagePath: channelId or conversationId is required');
 }
 
-function fetchMessageWindow(basePath: string, p: MessagePageParam): Promise<MessageWindow> {
-  const params = new URLSearchParams();
-  switch (p.kind) {
-    case 'tail':
-      params.set('limit', '50');
-      break;
-    case 'older':
-      params.set('cursor', p.cursor);
-      params.set('limit', '50');
-      break;
-    case 'newer':
-      params.set('after', p.after);
-      params.set('limit', '50');
-      break;
-    case 'around':
-      params.set('around', p.msgId);
-      params.set('before', String(p.before));
-      params.set('after_count', String(p.after));
-      break;
-  }
-  return apiFetch<MessageWindow>(`${basePath}?${params.toString()}`);
-}
-
 // `anchorMsgId` seeds the initial fetch with a centred window instead
 // of the latest tail (deep-link path).
-function useMessagesInfinite(opts: {
-  scope: 'channel' | 'conversation';
-  id: string | undefined;
-  anchorMsgId?: string;
-}) {
-  const { scope, id, anchorMsgId } = opts;
-  const basePath =
-    scope === 'channel'
-      ? `/api/v1/channels/${id}/messages`
-      : `/api/v1/conversations/${id}/messages`;
-  const queryKey =
-    scope === 'channel'
-      ? queryKeys.channelMessages(id ?? '', anchorMsgId ?? null)
-      : queryKeys.conversationMessages(id ?? '', anchorMsgId ?? null);
-  return useInfiniteQuery({
-    queryKey,
-    queryFn: ({ pageParam }) => fetchMessageWindow(basePath, pageParam),
-    initialPageParam: anchorMsgId
-      ? ({ kind: 'around', msgId: anchorMsgId, before: 25, after: 25 } as MessagePageParam)
-      : ({ kind: 'tail' } as MessagePageParam),
-    getNextPageParam: (lastPage): MessagePageParam | undefined =>
-      lastPage.hasMoreOlder && lastPage.oldestID
-        ? { kind: 'older', cursor: lastPage.oldestID }
-        : undefined,
-    getPreviousPageParam: (firstPage): MessagePageParam | undefined =>
-      firstPage.hasMoreNewer && firstPage.newestID
-        ? { kind: 'newer', after: firstPage.newestID }
-        : undefined,
-    enabled: !!id,
-    // WS handlers keep the cache live; auto-refetch would walk forward
-    // and truncate deep-link page chains. See appendMessageToCache.
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    staleTime: Infinity,
-    // The WS handlers patch pages surgically and keep message identities;
-    // React Query's structural sharing would undo that: a live append shifts
-    // every item of the tail page by one index, and the index-wise deep
-    // compare then copies all 50 objects — which re-rendered every row on
-    // each arrival.
-    structuralSharing: false,
-    // Drop deep-link windows on unmount so re-entering the channel
-    // without an anchor starts fresh from the live tail.
-    gcTime: anchorMsgId ? 0 : undefined,
-  });
+function useMessagesInfinite(kind: ChatKind, id: string | undefined, anchorMsgId?: string) {
+  return useInfiniteQuery({ ...messagesQuery(kind, id, anchorMsgId), enabled: !!id });
 }
 
 export function useChannelMessages(channelId: string | undefined, anchorMsgId?: string) {
-  return useMessagesInfinite({ scope: 'channel', id: channelId, anchorMsgId });
+  return useMessagesInfinite('channel', channelId, anchorMsgId);
 }
 
 export function useConversationMessages(conversationId: string | undefined, anchorMsgId?: string) {
-  return useMessagesInfinite({ scope: 'conversation', id: conversationId, anchorMsgId });
+  return useMessagesInfinite('conversation', conversationId, anchorMsgId);
 }
 
-type MessageInfiniteData = InfiniteData<MessageWindow, MessagePageParam>;
 type MessageInfiniteUpdater = (old: MessageInfiniteData | undefined) => MessageInfiniteData | undefined;
 
 // Surgical cache updates for live message events. invalidateQueries on
@@ -172,7 +103,8 @@ export function invalidateThreadBothScopes(
 // only touches the channel/conversation message lists, never ['thread', …].
 // No-op when the message isn't currently in the thread cache (the row isn't
 // shown), so it's always safe to call.
-export function patchMessageInThreadCache(qc: QueryClient, parentID: string, threadRootID: string, msg: Message) {
+export function patchMessageInThreadCache(qc: QueryClient, parentID: string, threadRootID: string, message: Message) {
+  const msg = withPendingReactions(message);
   const updater = (old: Message[] | undefined) =>
     old ? old.map((m) => (m.id === msg.id ? msg : m)) : old;
   for (const path of threadScopePaths(parentID, msg.parentType)) {
@@ -249,21 +181,40 @@ function maxMessageID(a: string | undefined, b: string): string {
   return a && a > b ? a : b;
 }
 
-// withSent places msg in a list (at the newest end: 'start' for the newest-
-// first message pages, 'end' for a thread) unless it's already there. The real
-// message for an optimistic row replaces that row in place — or drops it when
-// the real one already arrived another way. Returns `items` itself when
-// nothing changes.
+// withSent places msg in a list (newest first for 'start', the message pages;
+// newest last for 'end', a thread under its root) unless it's already there.
+// Messages posted at nearly the same time can arrive in another order than the
+// server lists them in, so a real message goes where its id puts it, not
+// simply to the end. The real message for an optimistic row takes that row's
+// place, or drops it when the real one already arrived another way. Returns
+// `items` itself when nothing changes.
 function withSent(items: Message[], msg: Message, at: 'start' | 'end'): Message[] {
   const pendingAt =
     msg.clientNonce && !msg.pendingState
       ? items.findIndex((m) => m.pendingState && m.clientNonce === msg.clientNonce)
       : -1;
-  if (items.some((m) => m.id === msg.id)) {
-    return pendingAt >= 0 ? items.filter((_, i) => i !== pendingAt) : items;
+  const others = pendingAt >= 0 ? items.filter((_, i) => i !== pendingAt) : items;
+  if (items.some((m) => m.id === msg.id)) return others;
+  let i = pendingAt;
+  if (at === 'start') {
+    if (i < 0) i = 0;
+    if (!msg.pendingState) i = placeByID(others, i, (m) => m.id > msg.id, (m) => m.id < msg.id);
+  } else {
+    if (i < 0) i = others.length;
+    // The root stays first.
+    if (!msg.pendingState) i = 1 + placeByID(others.slice(1), i - 1, (m) => m.id < msg.id, (m) => m.id > msg.id);
   }
-  if (pendingAt >= 0) return items.map((m, i) => (i === pendingAt ? msg : m));
-  return at === 'start' ? [msg, ...items] : [...items, msg];
+  return [...others.slice(0, i), msg, ...others.slice(i)];
+}
+
+// placeByID moves position i past every message that belongs before it and
+// ahead of every one that belongs after. Pending rows have no place of their
+// own yet, so they don't count.
+function placeByID(items: Message[], i: number, before: (m: Message) => boolean, after: (m: Message) => boolean): number {
+  const next = items.findIndex((m) => !m.pendingState && after(m));
+  let at = next >= 0 ? Math.min(i, next) : i;
+  for (let k = at; k < items.length; k++) if (!items[k].pendingState && before(items[k])) at = k + 1;
+  return at;
 }
 
 // setPendingState marks a pending row 'sending' / 'failed', or removes it
@@ -331,6 +282,7 @@ export function usePendingMessageActions() {
 // the message belongs to a not-yet-loaded future page, so the caller may need
 // to jump to the tail to surface it.
 export function appendMessageToCache(qc: QueryClient, parentID: string, msg: Message): boolean {
+  noteArrival(parentID, msg);
   let present = false;
   patchBothScopes(qc, parentID, (old) => {
     if (!old || old.pages.length === 0) return old;
@@ -355,7 +307,9 @@ export function appendMessageToCache(qc: QueryClient, parentID: string, msg: Mes
   return present;
 }
 
-export function updateMessageInCache(qc: QueryClient, parentID: string, msg: Message) {
+export function updateMessageInCache(qc: QueryClient, parentID: string, message: Message) {
+  const msg = withPendingReactions(message);
+  noteChange(parentID, msg.id, () => msg);
   patchBothScopes(qc, parentID, (old) => {
     if (!old) return old;
     let changed = false;
@@ -378,6 +332,7 @@ function deletedMessagePatch(existing: Message, patch?: Partial<Message>): Messa
     createdAt: patch?.createdAt ?? existing.createdAt,
     body: '',
     attachmentIDs: [],
+    meeting: undefined,
     reactions: undefined,
     deleted: true,
   };
@@ -390,6 +345,7 @@ export function markMessageDeletedInCache(
   parentMessageID?: string,
   patch?: Partial<Message>,
 ) {
+  noteChange(parentID, msgId, (m) => deletedMessagePatch(m, patch));
   patchBothScopes(qc, parentID, (old) => {
     if (!old) return old;
     let changed = false;
@@ -426,6 +382,13 @@ export function removeMessageFromCache(qc: QueryClient, parentID: string, msgId:
   });
 }
 
+// How many chats nobody is looking at are caught up after a reconnect. Chats
+// stay cached for half an hour, so without a bound a reconnect sent a request
+// for every chat opened in that time — and a server restart reconnects
+// everyone at once. A phone reconnects each time the app comes back.
+const RESYNC_BACKGROUND_CHATS = 10;
+const RESYNC_BACKGROUND_CHATS_PHONE = 5;
+
 // Catches up cached infinite message queries after a WS reconnect.
 // Auto-refetch is disabled (it'd walk forward and truncate), so we
 // have to fill the gap ourselves. For each tail-mode query (the user
@@ -433,34 +396,42 @@ export function removeMessageFromCache(qc: QueryClient, parentID: string, msgId:
 // newestID and prepend them to pages[0]. Skips deep-link-anchored
 // queries where pages[0].hasMoreNewer === true — the user isn't
 // reading the live tail there, and the load-newer sentinel will fetch
-// what's missing the next time it's in viewport.
+// what's missing the next time it's in viewport. Of the chats not on
+// screen only the latest used are caught up; the others are dropped, so
+// they load fresh when opened instead of showing a list with a hole.
 export async function resyncMessageCache(qc: QueryClient): Promise<void> {
-  const fetches: Promise<void>[] = [];
-  for (const scope of ['channelMessages', 'conversationMessages'] as const) {
-    const apiScope = scope === 'channelMessages' ? 'channels' : 'conversations';
-    for (const [key, data] of qc.getQueriesData<MessageInfiniteData>({ queryKey: [scope] })) {
-      if (!data || data.pages.length === 0) continue;
-      const head = data.pages[0];
+  const open: { query: Query; run: () => Promise<void> }[] = [];
+  const background: typeof open = [];
+  for (const kind of ['channel', 'conversation'] as const) {
+    for (const query of qc.getQueryCache().findAll({ queryKey: [`${kind}Messages`] })) {
+      const head = (query.state.data as MessageInfiniteData | undefined)?.pages[0];
       // Only top up tail-mode chains. Deep-link viewers that haven't
       // paginated forward will miss new messages until they scroll —
       // the load-newer sentinel handles them.
-      if (head.hasMoreNewer || !head.newestID) continue;
-      const parentID = key[1] as string;
+      if (!head || head.hasMoreNewer || !head.newestID) continue;
+      const parentID = query.queryKey[1] as string;
       if (!parentID) continue;
-      fetches.push(catchUpTail(qc, key, `/api/v1/${apiScope}/${parentID}/messages`, head.newestID));
+      const after = head.newestID;
+      (query.getObserversCount() > 0 ? open : background).push({
+        query,
+        run: () => catchUpTail(qc, query.queryKey, kind, parentID, after),
+      });
     }
   }
-  await Promise.allSettled(fetches);
+  background.sort((a, b) => b.query.state.dataUpdatedAt - a.query.state.dataUpdatedAt);
+  for (const { query } of background.splice(currentLayoutTier() === 'mobile' ? RESYNC_BACKGROUND_CHATS_PHONE : RESYNC_BACKGROUND_CHATS)) qc.getQueryCache().remove(query);
+  await Promise.all([...open, ...background].map((chat) => chat.run()));
 }
 
 async function catchUpTail(
   qc: QueryClient,
   key: QueryKey,
-  basePath: string,
+  kind: ChatKind,
+  parentID: string,
   newestID: string,
 ): Promise<void> {
   try {
-    const window = await apiFetch<MessageWindow>(`${basePath}?after=${newestID}&limit=50`);
+    const window = await fetchMessageWindow(qc, kind, parentID, { kind: 'newer', after: newestID });
     if (window.items.length === 0) return;
     qc.setQueryData<MessageInfiniteData>(key, (old) => {
       if (!old || old.pages.length === 0) return old;
@@ -665,19 +636,64 @@ export function useEditMessage() {
   });
 }
 
+// cachedMessage finds a message wherever it is cached: a list of its chat, or
+// its thread (rootID).
+function cachedMessage(qc: QueryClient, parentID: string, messageID: string, rootID: string): Message | undefined {
+  for (const queryKey of [queryKeys.channelMessagesAll(parentID), queryKeys.conversationMessagesAll(parentID)]) {
+    for (const [, data] of qc.getQueriesData<MessageInfiniteData>({ queryKey })) {
+      for (const page of data?.pages ?? []) {
+        const found = page.items.find((m) => m.id === messageID);
+        if (found) return found;
+      }
+    }
+  }
+  for (const path of threadScopePaths(parentID)) {
+    const found = qc.getQueryData<Message[]>(queryKeys.thread(path, rootID))?.find((m) => m.id === messageID);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+// changeCachedMessage applies a change made here to every cached copy of a
+// message, ahead of the server's answer.
+function changeCachedMessage(
+  qc: QueryClient,
+  parentID: string,
+  messageID: string,
+  rootID: string,
+  change: (msg: Message) => Message,
+): void {
+  const current = cachedMessage(qc, parentID, messageID, rootID);
+  if (!current) return;
+  const changed = change(current);
+  updateMessageInCache(qc, parentID, changed);
+  patchMessageInThreadCache(qc, parentID, rootID, changed);
+}
+
 export function useDeleteMessage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (vars: MessageMutationVars) =>
       apiFetch<void>(messagePath(vars), { method: 'DELETE' }),
+    // The message goes at once; a delete the server refuses brings it back.
+    onMutate: (vars) => {
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      const before = cachedMessage(queryClient, parentID, vars.messageId, vars.parentMessageID || vars.messageId);
+      markMessageDeletedInCache(queryClient, parentID, vars.messageId, vars.parentMessageID);
+      return { before };
+    },
+    onError: (_error, vars, ctx) => {
+      showToast('Could not delete the message. Please try again.');
+      const before = ctx?.before;
+      if (!before) return;
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      changeCachedMessage(queryClient, parentID, vars.messageId, vars.parentMessageID || vars.messageId, () => before);
+    },
     onSuccess: (_data, vars) => {
-      const parentID = vars.channelId ?? vars.conversationId;
-      /* istanbul ignore else -- messagePath() throws when neither id is set, so a successful mutation always has a parentID; the falsy arm is unreachable. */
-      if (parentID) {
-        markMessageDeletedInCache(queryClient, parentID, vars.messageId, vars.parentMessageID);
-        const path = parentPath(vars);
-        queryClient.invalidateQueries({ queryKey: queryKeys.thread(path, vars.parentMessageID || vars.messageId) });
-      }
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      markMessageDeletedInCache(queryClient, parentID, vars.messageId, vars.parentMessageID);
+      const path = parentPath(vars);
+      queryClient.invalidateQueries({ queryKey: queryKeys.thread(path, vars.parentMessageID || vars.messageId) });
       invalidatePinnedList(queryClient, vars);
     },
   });
@@ -686,21 +702,39 @@ export function useDeleteMessage() {
 export function useToggleReaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (vars: MessageMutationVars & { emoji: string }) =>
+    mutationFn: (vars: MessageMutationVars & { emoji: string; userID?: string }) =>
       apiFetch<Message>(`${messagePath(vars)}/reactions`, {
         method: 'POST',
         body: JSON.stringify({ emoji: vars.emoji }),
       }),
-    onSuccess: (data, vars) => {
-      const parentID = vars.channelId ?? vars.conversationId;
-      /* istanbul ignore else -- messagePath() throws when neither id is set, so a successful mutation always has a parentID; the falsy arm is unreachable. */
-      if (parentID) {
-        updateMessageInCache(queryClient, parentID, data);
-        // Also patch the thread cache so a reaction/pin/edit/unfurl on a thread
-        // message updates instantly in /threads and the ThreadPanel. Root ID is
-        // the parent message for a reply, else the message itself (a root).
-        patchMessageInThreadCache(queryClient, parentID, vars.parentMessageID || vars.messageId, data);
-      }
+    // The reaction shows at once and is held (lib/pending-reactions) over
+    // whatever the server says about the message until its own answer lands.
+    onMutate: ({ userID, emoji, messageId, ...vars }) => {
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      const rootID = vars.parentMessageID || messageId;
+      const current = cachedMessage(queryClient, parentID, messageId, rootID);
+      if (!userID || !current) return undefined;
+      const on = !current.reactions?.[emoji]?.includes(userID);
+      const settle = holdReaction(messageId, { emoji, userID, on });
+      changeCachedMessage(queryClient, parentID, messageId, rootID, (msg) => msg);
+      return { settle, undo: { emoji, userID, on: !on } };
+    },
+    onError: (_error, vars, ctx) => {
+      showToast('Could not save your reaction. Please try again.');
+      if (!ctx?.settle()) return;
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      changeCachedMessage(queryClient, parentID, vars.messageId, vars.parentMessageID || vars.messageId, (msg) =>
+        withReaction(msg, ctx.undo),
+      );
+    },
+    onSuccess: (data, vars, ctx) => {
+      ctx?.settle();
+      const parentID = (vars.channelId ?? vars.conversationId)!;
+      updateMessageInCache(queryClient, parentID, data);
+      // Also patch the thread cache so a reaction/pin/edit/unfurl on a thread
+      // message updates instantly in /threads and the ThreadPanel. Root ID is
+      // the parent message for a reply, else the message itself (a root).
+      patchMessageInThreadCache(queryClient, parentID, vars.parentMessageID || vars.messageId, data);
       invalidatePinnedList(queryClient, vars);
     },
   });

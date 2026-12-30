@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/api';
-import { queryKeys } from '@/lib/query-keys';
+import { unfurlQuery } from '@/lib/unfurl-query';
 
 export interface UnfurlPreview {
   url: string;
@@ -38,27 +37,7 @@ export interface UnfurlAttachment {
 // those.
 export function useUnfurl(url: string | null) {
   return useQuery<UnfurlPreview | null>({
-    queryKey: queryKeys.unfurl(url ?? ''),
-    queryFn: async () => {
-      /* istanbul ignore next -- the query is gated by `enabled: !!url`, so the queryFn never runs with a null/empty url; this guard is defensive (and narrows the type). */
-      if (!url) return null;
-      try {
-        // apiFetch translates 204 → undefined; normalize to null.
-        const preview = await apiFetch<UnfurlPreview | undefined>(
-          `/api/v1/unfurl?url=${encodeURIComponent(url)}`,
-        );
-        return preview ?? null;
-      } catch {
-        // Any failure — non-2xx, network drop, malformed JSON — is
-        // treated as "no preview". Caller renders nothing rather than
-        // an error state.
-        return null;
-      }
-    },
+    ...unfurlQuery(url),
     enabled: !!url,
-    // Match the server cache (7 days). Previews rarely change, and the
-    // server already de-dupes the upstream fetch via Redis.
-    staleTime: 7 * 24 * 60 * 60 * 1000,
-    retry: false,
   });
 }

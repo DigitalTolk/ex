@@ -130,6 +130,7 @@ vi.mock('@/hooks/useMessages', () => ({
   useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useToggleReaction: () => ({ mutate: vi.fn(), isPending: false }),
+  useSetPinned: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
 vi.mock('@/hooks/useWebSocket', () => ({
@@ -153,7 +154,7 @@ function page(prefix: string, authors: string[]): { items: Message[] } {
       parentID: 'ch-1',
       authorID,
       body: `${prefix} ${i}`,
-      createdAt: `2026-01-0${i + 1}T00:00:00Z`,
+      createdAt: `2026-01-01T00:00:0${i}Z`,
     })),
   };
 }

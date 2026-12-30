@@ -72,9 +72,11 @@ type Deps struct {
 	Draft      *DraftHandler
 	Version    *VersionHandler
 	Unfurl     *UnfurlHandler
-	Sidebar    *SidebarHandler
-	Search     *SearchHandler
-	Webhook    *WebhookHandler
+	// ChatPreload loads several chats in one request.
+	ChatPreload *ChatPreloadHandler
+	Sidebar     *SidebarHandler
+	Search      *SearchHandler
+	Webhook     *WebhookHandler
 	// Interaction serves app interactivity (setup, response URLs).
 	Interaction *InteractionHandler
 	// Bot accounts: the admin page's API, and the Mattermost-compatible API

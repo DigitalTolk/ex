@@ -100,6 +100,10 @@ type Message struct {
 	// tooltip reads this to say "gg (watcher set up by Alice)" — otherwise
 	// people see an untagged agent react and nobody can tell who asked.
 	AgentWatchers map[string]string `json:"agentWatchers,omitempty" dynamodbav:"agentWatchers,omitempty"`
+	// Meeting is the video meeting a /mstmeetings message started: clients
+	// draw a card with its join button. Body stays the text fallback for
+	// notifications and clients that can't draw it. Set by the command only.
+	Meeting *Meeting `json:"meeting,omitempty" dynamodbav:"meeting,omitempty"`
 	// ClientNonce echoes the sender's client-generated tag (X-Client-Nonce) on
 	// the send response and the message.new broadcast, so the sender's client
 	// can swap its optimistic "sending" row for the real message whichever
@@ -138,11 +142,25 @@ func (m *Message) Tombstone() {
 	m.MessageAttachments = nil
 	m.Blocks = nil
 	m.ActionTallies = nil
+	m.Meeting = nil
 	m.Reactions = nil
 	m.AgentWatchers = nil
 	m.Pinned = false
 	m.PinnedAt = nil
 	m.PinnedBy = ""
+}
+
+// Meeting is a video meeting started from a chat.
+type Meeting struct {
+	JoinURL string `json:"joinURL" dynamodbav:"joinURL"`
+	Title   string `json:"title,omitempty" dynamodbav:"title,omitempty"`
+	// StartAt is when a scheduled meeting starts; nil started with its message.
+	StartAt *time.Time `json:"startAt,omitempty" dynamodbav:"startAt,omitempty"`
+	// Invited is how many people were put on its guest list, besides the one
+	// who started it.
+	Invited int `json:"invited,omitempty" dynamodbav:"invited,omitempty"`
+	// InvitedIDs are the people picked for it; empty when it is for the chat.
+	InvitedIDs []string `json:"invitedIDs,omitempty" dynamodbav:"invitedIDs,omitempty"`
 }
 
 type MessageAttachment struct {

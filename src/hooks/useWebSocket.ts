@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { ExponentialBackoff } from 'cockatiel';
-import { apiFetch, getAccessToken, refreshAccessToken } from '@/lib/api';
+import { getAccessToken, refreshAccessToken } from '@/lib/api';
 import { notifyAuthInvalid } from '@/lib/auth-events';
 import { EventType, EPHEMERAL_EVENT_TYPES } from '@/lib/event-types';
 import { dispatchWSEvent, wsEventSchemas, type WSEventHandlers, type WSInvalidPayloadFallbacks } from '@/lib/ws-events';
 import { setWSSender, clearWSPending } from '@/lib/ws-sender';
+import { mintWSTicket, takeWSTicket } from '@/lib/ws-ticket';
 import { useLatestRef } from '@/hooks/useLatestRef';
 
 // Reconnect backoff (cockatiel): exponential with DECORRELATED JITTER, capped
@@ -27,13 +28,6 @@ const staleFrameMs = 45_000;
 // leaves room for a background tab's throttled timer.
 const sessionRenewLeadMs = 2 * 60_000;
 
-// Ticket answer: the one-time ticket, and how long the socket it opens will
-// live (absent from a server that predates session renewal).
-interface WSTicket {
-  ticket: string;
-  expiresIn?: number;
-}
-
 // Dedup window for replay-vs-live races. On a reconnect the server
 // replays missed events from the durable inbox; any event that also
 // arrives via the live channel during the cutover would otherwise be
@@ -48,6 +42,8 @@ interface UseWebSocketOptions {
   handlers: WSEventHandlers;
   // Run instead of a handler when that event's payload fails validation.
   invalidPayloadFallbacks?: WSInvalidPayloadFallbacks;
+  // Fires when the socket opens and no attempt before it failed.
+  onFirstOpen?: () => void;
   // Fires when the socket re-opens after a previous failure. The
   // initial connection does NOT trigger this — only true reconnects.
   // With auto-refetch disabled on infinite message queries, this is
@@ -142,7 +138,7 @@ export function useWebSocket(options: UseWebSocketOptions) {
           notifyAuthInvalid();
           return;
         }
-        ticket = (await apiFetch<WSTicket>('/api/v1/ws/ticket', { method: 'POST' }))?.ticket;
+        ticket = (await mintWSTicket()).res?.ticket;
       } catch {
         return;
       }
@@ -169,10 +165,10 @@ export function useWebSocket(options: UseWebSocketOptions) {
         // the old flow silently stalled here with a dead socket and no
         // logout until an unrelated request happened to 401.
         try {
-          const res = await apiFetch<WSTicket>('/api/v1/ws/ticket', { method: 'POST' });
-          ticket = res?.ticket ?? null;
-          expiresIn = res?.expiresIn;
-          mintedAt = Date.now();
+          const minted = await takeWSTicket();
+          ticket = minted.res?.ticket ?? null;
+          expiresIn = minted.res?.expiresIn;
+          mintedAt = minted.mintedAt;
         } catch {
           // Network-level failure (offline, server restarting) — retry on
           // the backoff. If this was a terminal auth rejection, apiFetch
@@ -202,6 +198,7 @@ export function useWebSocket(options: UseWebSocketOptions) {
         // indicator and similar ephemera) without prop-drilling.
         setWSSender((frame) => ws.send(frame));
         if (reconnected) callbacksRef.current.onReconnect?.();
+        else callbacksRef.current.onFirstOpen?.();
         if (typeof expiresIn === 'number') scheduleRenew(ws, expiresIn - (Date.now() - mintedAt));
       };
 

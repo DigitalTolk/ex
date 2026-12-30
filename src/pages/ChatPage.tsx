@@ -74,6 +74,8 @@ import { shouldRefetchUserStateForRemoteUpdate, useUserState } from '@/hooks/use
 import { followConvertedConversation } from '@/hooks/useConvertConversation';
 import { markThreadSeen, noteUnseenThreadReply, patchListedThread, patchListedThreadFromRoot } from '@/hooks/useThreads';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { useBootSplashHold } from '@/hooks/useBootSplashHold';
+import { PrefetchAhead } from '@/hooks/usePrefetchAhead';
 
 // How long the phone's chat waits for its first lists before offering Retry.
 export const CHAT_LOADING_RETRY_MS = 5_000;
@@ -84,6 +86,7 @@ export const CHAT_LOADING_RETRY_MS = 5_000;
 // Requests are bounded now (lib/api) and retried, and this says so — with a
 // Retry that sends whatever is still stuck again.
 function MobileChatLoadingPage({ onRetry }: { onRetry: () => void }) {
+  useBootSplashHold();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), CHAT_LOADING_RETRY_MS);
@@ -401,6 +404,9 @@ export default function ChatPage() {
       const open = userChannels?.find((c) => c.channelID === channelID);
       queryClient.invalidateQueries({ queryKey: queryKeys.userChannels() });
       queryClient.invalidateQueries({ queryKey: queryKeys.channelMembers(channelID) });
+      // No events come for a channel you're not in, so its cached messages
+      // would be out of date if you were added back.
+      queryClient.removeQueries({ queryKey: queryKeys.channelMessagesAll(channelID) });
       // The directory's BrowsePublic results are guest-scoped (only joined
       // channels), so a kicked-out guest must refetch to drop the channel
       // they no longer belong to from the listing.
@@ -721,6 +727,9 @@ export default function ChatPage() {
       [EventType.ActivityNew]: () => refetchActivity(queryClient),
       [EventType.ActivityRead]: () => refetchActivity(queryClient),
     },
+    // Messages posted between the open chat loading and the socket opening
+    // reach nobody else: ask for them once.
+    onFirstOpen: () => void resyncMessageCache(queryClient),
     onReconnect: refreshAfterGap,
     // The server's durable inbox lost our cursor — same recovery.
     onReplayExhausted: refreshAfterGap,
@@ -732,6 +741,7 @@ export default function ChatPage() {
       <MobileChatReadyGate>
         <Outlet />
       </MobileChatReadyGate>
+      <PrefetchAhead />
       {/* Run Activity Drawer: mounted once at the chat root; opened from the
           agent activity chip via the run-drawer store. */}
       <RunActivityDrawer />

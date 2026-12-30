@@ -18,7 +18,6 @@ vi.mock('./AccountMenu', () => ({ AccountMenu: () => <button type="button">You</
 vi.mock('@/components/NotificationPermissionBanner', () => ({ NotificationPermissionBanner: () => null }));
 vi.mock('@/components/chat/PendingApprovalsBar', () => ({ PendingApprovalsBar: () => null }));
 vi.mock('@/components/UpdateBanner', () => ({ UpdateBanner: () => null }));
-vi.mock('./LoadingBar', () => ({ LoadingBar: () => null }));
 // SearchBar's contract with the sheet: a result is a link, and opening one
 // calls onDone.
 vi.mock('@/components/SearchBar', () => ({

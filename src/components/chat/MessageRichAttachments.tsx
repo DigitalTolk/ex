@@ -19,6 +19,8 @@ function safeImg(url?: string): string | undefined {
   return url;
 }
 
+const MAX_IMAGE_HEIGHT = 300; // max-h-[300px] below
+
 // One markdown field of a webhook card. Memoized on its text: the message row
 // re-renders for hover, reactions and presence, and re-parsing every field of
 // every card on each of those was pure waste — the text did not change.
@@ -151,7 +153,10 @@ export function MessageRichAttachments({
                   height={att.image_height || undefined}
                   // Responsive: never exceed the container width (so it reflows in
                   // the narrow thread sidebar) while keeping aspect ratio and the
-                  // Mattermost 300px height cap. width/height attrs reserve space.
+                  // Mattermost 300px height cap. A set width reserves the space
+                  // before the picture loads: with `w-auto` the browser gives it
+                  // none, whatever the width/height attributes say.
+                  style={att.image_width && att.image_height ? { width: Math.min(att.image_width, Math.round((att.image_width * MAX_IMAGE_HEIGHT) / att.image_height)) } : undefined}
                   className="mt-3 h-auto max-h-[300px] w-auto max-w-full rounded-md object-contain"
                   onLoad={onContentHeightChange}
                 />

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
+import { codingTaskQuery } from '@/lib/coding-task-query';
 import { queryKeys } from '@/lib/query-keys';
 
 // A coding task as served by /api/v1/coding-tasks/{id} — the live details
@@ -49,10 +50,8 @@ export interface TaskResponse {
 // links/sign-off while the task is still live.
 export function useCodingTask(id: string, terminal: boolean) {
   return useQuery({
-    queryKey: queryKeys.codingTask(id),
-    queryFn: () => apiFetch<TaskResponse>(`/api/v1/coding-tasks/${id}`),
+    ...codingTaskQuery(id),
     refetchInterval: terminal ? false : 30_000,
-    staleTime: 10_000,
   });
 }
 

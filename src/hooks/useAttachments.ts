@@ -6,6 +6,7 @@ import { apiFetch } from '@/lib/api';
 import { isImageAttachment, isVideoAttachment, uploadContentType } from '@/lib/file-helpers';
 import { readVideoPoster } from '@/lib/video-poster';
 import { queryKeys } from '@/lib/query-keys';
+import { attachmentsBatchKey, type AttachmentAccessContext } from '@/lib/window-attachments';
 import type { Attachment } from '@/types';
 
 interface UploadInitResponse {
@@ -202,11 +203,7 @@ async function runUppyUpload(file: File, init: UploadInitResponse, resume: boole
   }
 }
 
-export interface AttachmentAccessContext {
-  parentID?: string;
-  parentType?: 'channel' | 'conversation';
-  messageID?: string;
-}
+export type { AttachmentAccessContext };
 
 function attachmentContextQuery(ctx?: AttachmentAccessContext): string {
   const params = new URLSearchParams();
@@ -236,10 +233,9 @@ export function useAttachmentsBatch(ids: string[], ctx?: AttachmentAccessContext
   // Sort for a stable cache key — same set of IDs in any order shares a query.
   const sorted = useMemo(() => [...ids].sort(), [ids]);
   const key = sorted.join(',');
-  const ctxKey = `${ctx?.parentType ?? ''}:${ctx?.parentID ?? ''}:${ctx?.messageID ?? ''}`;
 
   const query = useQuery({
-    queryKey: queryKeys.attachmentsBatch(`${key}:${ctxKey}`),
+    queryKey: attachmentsBatchKey(key, ctx),
     queryFn: async () => {
       const params = new URLSearchParams({ ids: key });
       if (ctx?.parentID) params.set('parentID', ctx.parentID);

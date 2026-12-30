@@ -26,7 +26,6 @@ import { NotSentMark } from '@/components/chat/MessageSendState';
 import { useMessageRowData, useProvidedMessageRowData, type MessageRowData } from '@/hooks/useMessageRowData';
 import { EmojiPicker } from '@/components/EmojiPicker';
 import { UserHoverCard } from '@/components/UserHoverCard';
-import { previewsAsLinkCard } from '@/lib/in-app-link';
 import { mentionRenderOpts } from '@/components/chat/mention-render-opts';
 import { UserAvatar } from '@/components/UserAvatar';
 import { useEditMessage, useToggleReaction } from '@/hooks/useMessages';
@@ -44,6 +43,7 @@ import { EmojiGlyph } from '@/components/EmojiGlyph';
 import { MessageAttachments } from '@/components/chat/MessageAttachments';
 import { ThreadActionBar } from '@/components/chat/ThreadActionBar';
 import { UnfurlCard } from '@/components/chat/UnfurlCard';
+import { MeetingCard } from './MeetingCard';
 import { SharePointAnchor, SharePointCard } from '@/components/chat/SharePointCard';
 import { useSharePointHosts } from '@/hooks/useSharePoint';
 import { isSharePointURL, sharePointURLs } from '@/lib/sharepoint';
@@ -51,6 +51,7 @@ import { MessageRichAttachments } from '@/components/chat/MessageRichAttachments
 import { BlockList, MessageBlockScope } from '@/components/chat/blocks/MessageBlocks';
 import { hasBlocks } from '@/lib/block-text';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { previewedURL } from '@/lib/unfurl-query';
 import { extractURLs, formatLongDateTime, formatRelative } from '@/lib/format';
 import { registerEditMessageHandler } from '@/lib/window-events';
 import { openRunDrawer } from '@/stores/run-drawer';
@@ -270,25 +271,27 @@ interface MessageItemProps {
   reminder?: Reminder;
 }
 
+// One formatter for the module: building one per row per render showed up in
+// the profiles of sending a message and of opening a chat.
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+// A date that can't be read shows no time: the formatter throws on one, which
+// would take the whole chat down with it.
+function timeParts(dateStr: string): Intl.DateTimeFormatPart[] {
+  const date = new Date(dateStr);
+  return Number.isNaN(date.getTime()) ? [] : timeFormat.formatToParts(date);
+}
+
+const joined = (parts: Intl.DateTimeFormatPart[]) => parts.map((part) => part.value).join('');
+
 function formatTime(dateStr: string): string {
-  return new Date(dateStr).toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  return joined(timeParts(dateStr));
 }
 
 // formatShortTime is the clock alone ("10:45", no AM/PM) — what fits a
 // continuation row's avatar-wide gutter; the full time is in its tooltip.
-// One formatter for the module: building one per row per render showed up in
-// the send-path profile.
-const shortTimeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 function formatShortTime(dateStr: string): string {
-  return shortTimeFormat
-    .formatToParts(new Date(dateStr))
-    .filter((part) => part.type !== 'dayPeriod')
-    .map((part) => part.value)
-    .join('')
-    .trim();
+  return joined(timeParts(dateStr).filter((part) => part.type !== 'dayPeriod')).trim();
 }
 
 // One reaction chip. Tap toggles the viewer's reaction; the "who reacted"
@@ -437,7 +440,8 @@ function MessageItemImpl({
   const [mobileReactionPickerOpen, setMobileReactionPickerOpen] = useState(false);
   const mobileActionsRef = useRef<HTMLDivElement>(null);
   const mobileActionsSheetRef = useRef<HTMLDivElement>(null);
-  const canEdit = isOwn && !disableEditing && !readOnly;
+  // A meeting shows its card, so there is no text to edit.
+  const canEdit = isOwn && !disableEditing && !readOnly && !message.meeting;
   // Delete, pin and watch change the chat; an archived one is read-only.
   const canModify = !readOnly;
   const startEdit = useCallback(() => {
@@ -653,7 +657,14 @@ function MessageItemImpl({
   }
 
   function handleReact(emoji: string) {
-    toggleReaction.mutate({ messageId: message.id, emoji, channelId, conversationId });
+    toggleReaction.mutate({
+      messageId: message.id,
+      parentMessageID: message.parentMessageID,
+      emoji,
+      channelId,
+      conversationId,
+      userID: currentUserId,
+    });
   }
 
   useTransientOverlayCleanup(mobileActionsOpen, { rootRef: mobileActionsRef, lockScroll: true });
@@ -1173,6 +1184,12 @@ function MessageItemImpl({
                     // An app's layout: its text is the fallback for notifications,
                     // search and clients without blocks, so it isn't shown too.
                     <BlockList blocks={current.blocks} className="mt-0.5" />
+                  ) : message.meeting ? (
+                    <MeetingCard
+                      meeting={message.meeting}
+                      startsAt={message.meeting.startAt ?? message.createdAt}
+                      time={formatTime(message.meeting.startAt ?? message.createdAt)}
+                    />
                   ) : (
                     <>
                       {/* Sending: the text is greyed until the server confirms it. */}
@@ -1228,11 +1245,7 @@ function MessageItemImpl({
                       />
                     ))}
                   {(() => {
-                    if (message.noUnfurl || current.blocks?.length) return null;
-                    // First URL in the body (skipping code) that isn't a SharePoint
-                    // file or a link to a channel, DM or page of this app gets a
-                    // preview card. Capped at one to keep messages compact.
-                    const url = bodyURLs.find((u) => !isSharePointURL(u, sharePointHosts) && previewsAsLinkCard(u, window.location.origin));
+                    const url = previewedURL({ noUnfurl: message.noUnfurl, blocks: current.blocks, meeting: message.meeting }, bodyURLs, sharePointHosts);
                     return url ? (
                       <UnfurlCard
                         url={url}
@@ -1355,6 +1368,10 @@ function MessageItemImpl({
           largest cost of scrolling and of switching chats. The delete confirm
           and the reminder/watcher dialogs live outside it, so closing the menu
           doesn't unmount them. */}
+      {/* Above the message, over none of its content; it reaches 2px into the
+          row so the pointer never leaves it on the way up. Where the row's
+          top is out of view (a tall message, the first one shown) it stays at
+          the top of the pane instead. */}
       <RowHoverGate
         store={hoverStore}
         messageId={message.id}
@@ -1362,122 +1379,124 @@ function MessageItemImpl({
         disabled={isEditing || !!message.deleted || !!pendingState}
       >
         {() => (
-        <div
-          className="absolute right-2 -top-3 flex items-center gap-0.5 rounded-md border border-border bg-background shadow-sm dark:border-border-strong touch:hidden"
-          data-actions-pinned={actionsMenuOpen ? 'true' : 'false'}
-          data-actions-visible="true"
-          role="toolbar"
-          aria-label="Message actions"
-        >
-          {canModify && (quickReactions ?? []).slice(0, 3).map((emoji) => (
-            <Button
-              key={`quick-${emoji}`}
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7"
-              aria-label={`React with ${emoji}`}
-              onClick={() => {
-                // Reacting via a quick button is also an emoji "use" — record
-                // it so the popular shelf reorders and refreshes live.
-                void recordEmojiUse(emoji);
-                handleReact(emoji);
-              }}
-            >
-              <EmojiGlyph emoji={emoji} customMap={emojiMap} size="md" />
-            </Button>
-          ))}
-          {canModify && (
-          <EmojiPicker
-            onSelect={handleReact}
-            onOpenChange={setReactionPickerOpen}
-            trigger={
+        <div className="pointer-events-none absolute -top-7 right-2 bottom-0">
+          <div
+            className="pointer-events-auto sticky top-1 flex items-center gap-0.5 rounded-md border border-border bg-background shadow-sm dark:border-border-strong touch:hidden"
+            data-actions-pinned={actionsMenuOpen ? 'true' : 'false'}
+            data-actions-visible="true"
+            role="toolbar"
+            aria-label="Message actions"
+          >
+            {canModify && (quickReactions ?? []).slice(0, 3).map((emoji) => (
+              <Button
+                key={`quick-${emoji}`}
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label={`React with ${emoji}`}
+                onClick={() => {
+                  // Reacting via a quick button is also an emoji "use" — record
+                  // it so the popular shelf reorders and refreshes live.
+                  void recordEmojiUse(emoji);
+                  handleReact(emoji);
+                }}
+              >
+                <EmojiGlyph emoji={emoji} customMap={emojiMap} size="md" />
+              </Button>
+            ))}
+            {canModify && (
+            <EmojiPicker
+              onSelect={handleReact}
+              onOpenChange={setReactionPickerOpen}
+              trigger={
+                <Tooltip>
+                  <TooltipTrigger render={<Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Add reaction" />}>
+                    <SmilePlus className="h-4 w-4" />
+                  </TooltipTrigger>
+                  <TooltipContent>Add reaction</TooltipContent>
+                </Tooltip>
+              }
+            />
+            )}
+            {actions.reply && (
               <Tooltip>
-                <TooltipTrigger render={<Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Add reaction" />}>
-                  <SmilePlus className="h-4 w-4" />
+                <TooltipTrigger
+                  render={
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7"
+                      aria-label={actions.reply.ariaLabel}
+                      onClick={actions.reply.run}
+                    />
+                  }
+                >
+                  <actions.reply.icon className="h-3.5 w-3.5" />
                 </TooltipTrigger>
-                <TooltipContent>Add reaction</TooltipContent>
+                <TooltipContent>{actions.reply.ariaLabel}</TooltipContent>
               </Tooltip>
-            }
-          />
-          )}
-          {actions.reply && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-7 w-7"
-                    aria-label={actions.reply.ariaLabel}
-                    onClick={actions.reply.run}
-                  />
-                }
-              >
-                <actions.reply.icon className="h-3.5 w-3.5" />
-              </TooltipTrigger>
-              <TooltipContent>{actions.reply.ariaLabel}</TooltipContent>
-            </Tooltip>
-          )}
-          {/* modal={false} so other rows still receive mouseEnter while
-              this menu is open — needed by the close-on-hover listener
-              and the row's own :hover state. */}
-          <DropdownMenu modal={false} open={actionsMenuOpen} onOpenChange={setActionsMenuOpen}>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger
-                    className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-accent"
-                    aria-label="More actions"
-                    data-testid="message-actions-trigger"
-                  />
-                }
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </TooltipTrigger>
-              <TooltipContent>More actions</TooltipContent>
-            </Tooltip>
-            {/* The menu is part of this row: reaching it keeps it open. */}
-            <DropdownMenuContent align="end" className="w-44" onPointerEnter={() => notifyMessageHovered(message.id)}>
-              {/* Static labels: the menu closes on click, so a "… copied"
-                  swap would never be seen on desktop. */}
-              {[actions.activity, actions.copyLink, actions.copyText, actions.pin, actions.markUnread].map(
-                (action) => action && <MenuAction key={action.label} action={action} />,
-              )}
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger data-testid="remind-me-trigger">
-                  <AlarmClock className="mr-2 h-4 w-4" /> Remind me
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {reminderPresets.map((preset) => (
-                    <DropdownMenuItem key={preset.key} onClick={preset.run} data-testid={`remind-${preset.key}`}>
-                      {preset.label}
+            )}
+            {/* modal={false} so other rows still receive mouseEnter while
+                this menu is open — needed by the close-on-hover listener
+                and the row's own :hover state. */}
+            <DropdownMenu modal={false} open={actionsMenuOpen} onOpenChange={setActionsMenuOpen}>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <DropdownMenuTrigger
+                      className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-accent"
+                      aria-label="More actions"
+                      data-testid="message-actions-trigger"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>More actions</TooltipContent>
+              </Tooltip>
+              {/* The menu is part of this row: reaching it keeps it open. */}
+              <DropdownMenuContent align="end" className="w-44" onPointerEnter={() => notifyMessageHovered(message.id)}>
+                {/* Static labels: the menu closes on click, so a "… copied"
+                    swap would never be seen on desktop. */}
+                {[actions.activity, actions.copyLink, actions.copyText, actions.pin, actions.markUnread].map(
+                  (action) => action && <MenuAction key={action.label} action={action} />,
+                )}
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger data-testid="remind-me-trigger">
+                    <AlarmClock className="mr-2 h-4 w-4" /> Remind me
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {reminderPresets.map((preset) => (
+                      <DropdownMenuItem key={preset.key} onClick={preset.run} data-testid={`remind-${preset.key}`}>
+                        {preset.label}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuItem onClick={actions.remind.run} data-testid="remind-custom">
+                      Custom…
                     </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuItem onClick={actions.remind.run} data-testid="remind-custom">
-                    Custom…
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger data-testid="remind-all-trigger">
-                  <Users className="mr-2 h-4 w-4" /> Remind all
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent>
-                  {reminderAllPresets.map((preset) => (
-                    <DropdownMenuItem key={preset.key} onClick={preset.run} data-testid={`remind-all-${preset.key}`}>
-                      {preset.label}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger data-testid="remind-all-trigger">
+                    <Users className="mr-2 h-4 w-4" /> Remind all
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {reminderAllPresets.map((preset) => (
+                      <DropdownMenuItem key={preset.key} onClick={preset.run} data-testid={`remind-all-${preset.key}`}>
+                        {preset.label}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuItem onClick={actions.remindAll.run} data-testid="remind-all-custom">
+                      Custom…
                     </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuItem onClick={actions.remindAll.run} data-testid="remind-all-custom">
-                    Custom…
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              {[actions.watch, actions.edit, actions.delete].map(
-                (action) => action && <MenuAction key={action.label} action={action} />,
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+                {[actions.watch, actions.edit, actions.delete].map(
+                  (action) => action && <MenuAction key={action.label} action={action} />,
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
         )}
       </RowHoverGate>

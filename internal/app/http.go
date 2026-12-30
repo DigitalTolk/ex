@@ -121,6 +121,7 @@ func (a *App) buildHTTP(context.Context) error {
 		Draft:        handler.NewDraftHandler(c.drafts),
 		Version:      handler.NewVersionHandler(appVersion),
 		Unfurl:       h.unfurl,
+		ChatPreload:  handler.NewChatPreloadHandler(c.channels, c.conversations, c.messages),
 		Sidebar:      h.sidebar,
 		// Ghost filtering: hits are verified against the canonical stores so
 		// a user/channel deleted straight from DynamoDB (nothing de-indexed

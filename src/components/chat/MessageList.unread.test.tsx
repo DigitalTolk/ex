@@ -22,6 +22,7 @@ type ListProps = {
   scrollerRef?: (el: HTMLElement | null) => void;
   rangeChanged?: (range: { startIndex: number; endIndex: number }) => void;
   itemsRendered?: (items: unknown[]) => void;
+  totalListHeightChanged?: (height: number) => void;
   startReached?: (index: number) => void;
 };
 const list = vi.hoisted(() => ({
@@ -121,6 +122,16 @@ function renderList(props: Props = {}, qc = new QueryClient()) {
   scroller();
   return { ...view, rerenderList: (p: Props) => view.rerender(ui({ ...props, ...p })) };
 }
+// The list has its rows on screen, so the first paint steps aside.
+const rowsShown = () => act(() => list.props.itemsRendered?.([{}]));
+const loadingClient = new QueryClient();
+const loadingUI = (isLoading: boolean, over: Props = {}) => (
+  <QueryClientProvider client={loadingClient}>
+    <BrowserRouter>
+      <MessageList {...base} pages={isLoading ? [] : [pageOf(1, 10)]} isLoading={isLoading} {...over} />
+    </BrowserRouter>
+  </QueryClientProvider>
+);
 const lineIndex = () => (list.props.data as Array<{ kind: string }>).findIndex((r) => r.kind === 'unread');
 const lineAbove = () => screen.getByTestId('unread-divider').closest('[data-row]')?.nextElementSibling?.textContent;
 
@@ -128,6 +139,7 @@ describe('MessageList unread line', () => {
   it('opening with unread: resolves the count to a message, freezes it, and lands on the tail', () => {
     setUnreadAnchor('ch-1', { kind: 'count', count: 3 });
     renderList();
+    rowsShown();
     frames();
     expect(getUnreadAnchor('ch-1')).toEqual({ kind: 'message', messageID: 'm-08' });
     expect(lineAbove()).toContain('message 8');
@@ -286,6 +298,7 @@ describe('MessageList unread Jump past the loaded history', () => {
     const fetchNextPage = vi.fn();
     setUnreadAnchor('ch-1', { kind: 'count', count: 14 });
     const view = renderList({ hasNextPage: true, fetchNextPage });
+    rowsShown();
     frames();
     expect(screen.getByTestId('unread-banner')).toHaveTextContent('14 new messages');
     fireEvent.click(screen.getByTestId('unread-banner-jump'));
@@ -378,6 +391,7 @@ describe('MessageList unread line and the reader\'s own posts', () => {
     setUnreadAnchor('ch-1', { kind: 'count', count: 2 });
     geo.lineTop = -300; // above the view: the banner is up
     renderList({ pages: [{ items }] });
+    rowsShown();
     frames();
     expect(lineAbove()).toContain('message 9');
     expect(screen.getByTestId('unread-banner')).toHaveTextContent('2 new messages');
@@ -450,6 +464,7 @@ describe('MessageList row memo and thread meta', () => {
     const withRoot = (items: Message[], replyCount: number) =>
       items.map((m) => (m.id === 'm-05' ? { ...m, replyCount } : m));
     const view = renderList({ pages: [{ items: withRoot(pageOf(1, 10).items, 0) }] });
+    rowsShown();
     frames();
     expect(screen.queryByTestId('thread-action-bar')).toBeNull();
     // A first reply: the root gains thread meta (entry appears).
@@ -488,6 +503,7 @@ describe('MessageList thread reply bars', () => {
       m.id === 'm-05' || m.id === 'm-06' ? { ...m, replyCount: 2, recentReplyAuthorIDs: ['u-2'] } : m,
     );
     renderList({ pages: [{ items }] }, qc);
+    rowsShown();
     frames();
     const bars = screen.getAllByTestId('thread-action-bar');
     expect(bars.map((b) => b.getAttribute('data-new'))).toEqual(['true', null]);
@@ -533,45 +549,88 @@ describe('MessageList opened on a linked message', () => {
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
-  it('without a link, older history loads as soon as it is asked for', () => {
+  it('without a link, it waits for the reader at the newest messages to scroll up, and loads at once further up', () => {
     const fetchNextPage = vi.fn();
     renderList({ hasNextPage: true, fetchNextPage });
     act(() => list.props.startReached?.(0));
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    scrollTo(1500);
+    scrollTo(1300);
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    act(() => list.props.startReached?.(0));
+    expect(fetchNextPage).toHaveBeenCalledTimes(2);
   });
 });
 
-describe('MessageList cover while the first rows paint', () => {
-  // Virtuoso mounts empty and measures before painting any rows; the loading
-  // skeletons stay over it until rows are rendered, so no blank pane shows.
-  const cover = () => screen.queryByTestId('message-list-cover');
+describe("MessageList's first paint", () => {
+  // Virtuoso mounts empty, measures, and keeps its rows invisible until they
+  // are in place; the same messages stand in for it from the first frame.
+  const pane = () => screen.queryByTestId('message-list-first-paint');
 
-  it('stays until rows are rendered, then lifts a frame later', () => {
+  it('shows the newest messages at once, until the list has rows at the bottom', () => {
     renderList();
-    expect(cover()).toBeInTheDocument();
+    expect(pane()!.querySelectorAll('[data-message-id]').length).toBeGreaterThan(0);
+    expect(pane()).toHaveAttribute('inert');
     act(() => list.props.itemsRendered?.([]));
     frames(2);
-    expect(cover()).toBeInTheDocument();
-    act(() => {
-      list.props.itemsRendered?.([{}]);
-      list.props.itemsRendered?.([{}]);
-    });
-    expect(cover()).toBeInTheDocument();
+    expect(pane()).toBeInTheDocument();
+    frames(60); // past the list's own landing scrolls
+    geo.scrollTop = 0;
+    rowsShown();
+    rowsShown();
+    frames(2);
+    expect(pane()).toBeInTheDocument();
+    geo.scrollTop = 1500;
     frames(1);
-    expect(cover()).toBeNull();
+    expect(pane()).toBeNull();
+  });
+
+  it('stays while the list keeps its rows invisible', () => {
+    renderList();
+    const row = scroller().querySelector<HTMLElement>('[data-row]')!;
+    row.setAttribute('data-item-index', '0');
+    row.style.visibility = 'hidden';
+    rowsShown();
+    frames(3);
+    expect(pane()).toBeInTheDocument();
+    row.style.visibility = '';
+    frames(1);
+    expect(pane()).toBeNull();
+  });
+
+  it('lifts, and nothing scrolls, when the list has let go of its scroller', () => {
+    renderList();
+    act(() => list.props.scrollerRef?.(null));
+    act(() => list.props.totalListHeightChanged?.(2400));
+    expect(geo.scrollTop).toBe(1500);
+    rowsShown();
+    frames(1);
+    expect(pane()).toBeNull();
   });
 
   it('lifts on its own if rows never report, so it can never get stuck', () => {
     renderList();
     act(() => vi.advanceTimersByTime(1999));
-    expect(cover()).toBeInTheDocument();
+    expect(pane()).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(1));
-    expect(cover()).toBeNull();
+    expect(pane()).toBeNull();
   });
 
-  it('pulses in step with the loading skeletons shown before it', () => {
-    renderList();
-    const set = cover()!.firstElementChild as HTMLElement;
+  it('shows no skeletons, for the next chat neither', () => {
+    const view = renderList();
+    expect(pane()!.querySelector('[data-slot="skeleton"]')).toBeNull();
+    rowsShown();
+    frames(1);
+    view.rerenderList({ channelId: 'ch-2' });
+    expect(pane()!.querySelector('[data-slot="skeleton"]')).toBeNull();
+    expect(pane()!.querySelectorAll('[data-message-id]').length).toBeGreaterThan(0);
+  });
+
+  it('at a linked message, keeps the loading skeletons, in step with those before it', () => {
+    const view = render(loadingUI(true));
+    expect(pane()).toBeNull();
+    view.rerender(loadingUI(false, { anchorMsgId: 'm-05' }));
+    const set = pane()!.firstElementChild!.firstElementChild as HTMLElement;
     expect(set.style.getPropertyValue('--pulse-delay')).toMatch(/^-\d+ms$/);
   });
 });

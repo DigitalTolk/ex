@@ -6,8 +6,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DigitalTolk/ex/internal/middleware"
 	"github.com/DigitalTolk/ex/internal/model"
@@ -192,7 +194,7 @@ func TestCommandRunSuccess(t *testing.T) {
 		t.Errorf("message = %+v", body.Message)
 	}
 	want := service.CommandRequest{UserID: "u1", ParentID: "conv-1", ParentType: "conversation"}
-	if cmd.got == nil || *cmd.got != want {
+	if cmd.got == nil || !reflect.DeepEqual(*cmd.got, want) {
 		t.Errorf("command received %+v, want %+v", cmd.got, want)
 	}
 
@@ -202,5 +204,40 @@ func TestCommandRunSuccess(t *testing.T) {
 	defer clearer.mu.Unlock()
 	if len(clearer.calls) != 1 || clearer.calls[0] != (draftClearCall{"u1", "conv-1", "conversation", ""}) {
 		t.Errorf("draft clear calls = %+v, want one for the run's scope", clearer.calls)
+	}
+}
+
+func TestCommandRunPassesTheFormsChoices(t *testing.T) {
+	cmd := &testCommand{name: "mstmeetings", msg: &model.Message{ID: "m1"}}
+	svc := service.NewCommandService()
+	svc.Register(cmd)
+	rec := httptest.NewRecorder()
+	NewCommandHandler(svc).Run(rec, commandRequest(t, http.MethodPost, "/api/v1/commands/run",
+		`{"command":"mstmeetings","parentType":"channel","parentID":"c1","title":"Design review","startAt":"2099-01-05T15:00:00Z","remindBefore":[0,15],"userIDs":["u2"]}`, true))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "notice") {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body)
+	}
+	start := time.Date(2099, 1, 5, 15, 0, 0, 0, time.UTC)
+	want := service.CommandOptions{Title: "Design review", StartAt: &start, RemindBefore: []int{0, 15}, UserIDs: []string{"u2"}}
+	if !reflect.DeepEqual(cmd.got.Options, want) {
+		t.Errorf("options = %+v, want %+v", cmd.got.Options, want)
+	}
+}
+
+// Done, but not all of it: a success that says what's missing.
+func TestCommandRunPartlyDone(t *testing.T) {
+	svc := service.NewCommandService()
+	svc.Register(&testCommand{name: "mstmeetings", msg: &model.Message{ID: "m1"}, err: &service.CommandUserError{Message: "it couldn't reach Bob."}})
+	rec := httptest.NewRecorder()
+	NewCommandHandler(svc).Run(rec, commandRequest(t, http.MethodPost, "/api/v1/commands/run", `{"command":"mstmeetings","parentType":"channel","parentID":"c1"}`, true))
+	var body struct {
+		Message *model.Message `json:"message"`
+		Notice  string         `json:"notice"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rec.Code != http.StatusOK || body.Message == nil || body.Message.ID != "m1" || body.Notice != "it couldn't reach Bob." {
+		t.Errorf("status = %d, body = %+v", rec.Code, body)
 	}
 }

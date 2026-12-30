@@ -15,7 +15,9 @@ import {
   refreshAccessToken,
 } from '@/lib/api';
 import { AUTH_INVALID_EVENT } from '@/lib/auth-events';
+import { prefetchApp } from '@/lib/boot-prefetch';
 import { queryClient } from '@/lib/query-client';
+import { dropPrimedWSTicket } from '@/lib/ws-ticket';
 import { resetDraftSessionState } from '@/hooks/useDrafts';
 import { resetUserStateSessionState } from '@/hooks/useUserState';
 import { resetSidebarReorderSessionState } from '@/hooks/useSidebar';
@@ -73,9 +75,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const token = await refreshAccessToken();
           if (token) {
             setAccessToken(token);
-            const me = await apiFetch<User>('/api/v1/users/me', {
+            const restoring = apiFetch<User>('/api/v1/users/me', {
               signal: AbortSignal.timeout(restoreTimeoutMs),
             });
+            prefetchApp(queryClient);
+            const me = await restoring;
             setUser(me);
             void identifyMobilePushUser(me).catch(() => undefined);
           }
@@ -113,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // messages/channels/drafts. Shared by logout and the terminal-invalid handler.
   const resetLocalSession = useCallback(() => {
     clearAccessToken();
+    dropPrimedWSTicket();
     setUser(null);
     queryClient.clear();
     resetDraftSessionState();

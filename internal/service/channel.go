@@ -1386,6 +1386,16 @@ func (s *ChannelService) GetBySlug(ctx context.Context, slug string) (*model.Cha
 	return ch, nil
 }
 
+// GetAsMember returns a channel only to someone already in it. The client
+// loads chats before they are opened, and that must never join anyone, which
+// opening one (GetVisibleByID) does.
+func (s *ChannelService) GetAsMember(ctx context.Context, actorID, channelID string) (*model.Channel, error) {
+	if _, err := s.callerMembership(ctx, channelID, actorID); err != nil {
+		return nil, err
+	}
+	return s.GetByID(ctx, channelID)
+}
+
 // GetVisibleBySlug is the slug variant of GetVisibleByID.
 func (s *ChannelService) GetVisibleBySlug(ctx context.Context, actorID, slug string) (*model.Channel, error) {
 	ch, err := s.GetBySlug(ctx, slug)

@@ -17,14 +17,38 @@
          baseline is shown briefly before the React tree commits. -->
 
     <script>
-      (function() {
+      (function () {
         var d = document.documentElement;
-        if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-          d.classList.add('dark');
+        function saved(key) {
+          try {
+            return localStorage.getItem(key) || '';
+          } catch (e) {
+            return '';
+          }
         }
-        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e) {
-          d.classList.toggle('dark', e.matches);
-        });
+        // The theme picked in the app (ThemeContext), else the system's.
+        var system = window.matchMedia('(prefers-color-scheme: dark)');
+        function paint() {
+          var theme = saved('theme');
+          d.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && system.matches));
+        }
+        paint();
+        system.addEventListener('change', paint);
+
+        // Which first screen the loading screen below stands in for. The
+        // same rules as the app's: lib/device (a phone), lib/panel-width and
+        // stores/sidebar-theme (the sidebar's width and colours).
+        var path = location.pathname;
+        var width = window.innerWidth;
+        var touch = !window.__EX_DESKTOP__ && (!!window.Capacitor || window.matchMedia('(pointer: coarse)').matches);
+        var screen = 'compact';
+        if (/^\/(login|invite|forgot-password|reset-password|oidc|runner)(\/|$)/.test(path)) screen = 'plain';
+        else if (width >= 1024) screen = 'full';
+        else if (width < 768 && touch) screen = path === '/' ? 'phone-list' : 'phone-chat';
+        d.setAttribute('data-boot', screen);
+        var column = parseInt(saved('ex.layout.sidebarWidth'), 10);
+        if (column >= 256 && column <= 448) d.style.setProperty('--boot-column', column + 'px');
+        if (saved('appearance.sidebar').indexOf('"light"') === -1) d.setAttribute('data-boot-dark-sidebar', '');
       })();
     </script>
   </head>
@@ -36,40 +60,101 @@
          blank page (the in-app loading/retry UI lives INSIDE the bundle and
          can't help when the bundle itself doesn't arrive). The splash gives
          immediate feedback and the watchdog script below adds recovery.
-         React removes this node on first commit (see lib/boot-splash.ts).
-         Colors mirror the design tokens in src/index.css (bg-sidebar /
-         text-muted-foreground); literals are unavoidable here because the
+         It is drawn like the screen it stands in for, and React leaves it up
+         until that screen has something to show (see lib/boot-splash.ts), so
+         a start is one loading screen and then the app.
+         Colors mirror the design tokens in src/index.css (background, muted,
+         sidebar, sidebar-rail); literals are unavoidable here because the
          stylesheet is part of the bundle this splash must not depend on. -->
     <style>
       #boot-splash {
+        --boot-bg: #fcfcfb;
+        --boot-bar: #f5f5f5;
+        --boot-side: #f9f9f7;
+        --boot-rail: #efeeeb;
+        --boot-side-bar: rgb(11 11 11 / 0.07);
+        --boot-text: #7b7979;
         position: fixed;
+        inset: 0;
+        display: flex;
+        padding-top: env(safe-area-inset-top);
+        background: var(--boot-side);
+        font-family: system-ui, -apple-system, sans-serif;
+        z-index: 9999;
+      }
+      [data-boot-dark-sidebar] #boot-splash {
+        --boot-side-dark: #343233;
+        --boot-rail-dark: #272526;
+      }
+      html.dark #boot-splash {
+        --boot-bg: #1a1a1a;
+        --boot-bar: #2c2c2c;
+        --boot-side: #1d1d1d;
+        --boot-rail: #141414;
+        --boot-side-dark: #1d1d1d;
+        --boot-rail-dark: #141414;
+        --boot-side-bar: rgb(255 255 255 / 0.08);
+        --boot-text: #a7a5a6;
+      }
+      #boot-splash .boot-rail,
+      #boot-splash .boot-column { display: none; flex: none; }
+      #boot-splash .boot-main { flex: 1; min-width: 0; background: var(--boot-bg); }
+      #boot-splash .boot-top { height: 48px; background: var(--boot-side); }
+      #boot-splash .boot-header { height: 48px; }
+      [data-boot='full'] #boot-splash .boot-rail {
+        display: block;
+        width: 72px;
+        background: var(--boot-rail-dark, var(--boot-rail));
+      }
+      [data-boot='full'] #boot-splash .boot-column {
+        display: block;
+        box-sizing: border-box;
+        width: var(--boot-column, 400px);
+        padding: 56px 8px 0;
+        background: var(--boot-side-dark, var(--boot-side));
+      }
+      [data-boot='full'][data-boot-dark-sidebar] #boot-splash .boot-column { --boot-side-bar: rgb(255 255 255 / 0.08); }
+      [data-boot='phone-list'] #boot-splash .boot-column { display: block; box-sizing: border-box; width: 100%; padding: 16px 8px 0; }
+      [data-boot='phone-list'] #boot-splash .boot-main,
+      [data-boot='phone-chat'] #boot-splash .boot-top,
+      [data-boot='plain'] #boot-splash .boot-main { display: none; }
+      #boot-splash .boot-group { margin-bottom: 16px; }
+      #boot-splash .boot-group i { display: block; height: 32px; margin-top: 8px; border-radius: 6px; background: var(--boot-side-bar); }
+      #boot-splash .boot-group i:first-child { width: 88px; height: 16px; border-radius: 4px; }
+      [data-boot='phone-list'] #boot-splash .boot-group i:not(:first-child) { height: 48px; }
+      #boot-splash .boot-messages { padding: 16px; }
+      #boot-splash .boot-row { display: flex; gap: 12px; margin-bottom: 16px; }
+      #boot-splash .boot-row b { width: 36px; height: 36px; flex: none; border-radius: 9999px; background: var(--boot-bar); }
+      #boot-splash .boot-row i { display: block; width: 96px; height: 16px; border-radius: 6px; background: var(--boot-bar); }
+      #boot-splash .boot-row i + i { width: 256px; max-width: 60vw; margin-top: 8px; }
+      #boot-splash .boot-row,
+      #boot-splash .boot-group { animation: boot-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+      @keyframes boot-pulse { 50% { opacity: 0.5; } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash .boot-row,
+        #boot-splash .boot-group { animation: none; }
+      }
+      #boot-splash .boot-help {
+        position: absolute;
         inset: 0;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 12px;
-        background: #f5f5f5;
-        font-family: system-ui, -apple-system, sans-serif;
-        z-index: 9999;
       }
-      html.dark #boot-splash { background: #1a1a1a; }
-      #boot-splash .boot-spinner {
-        width: 20px;
-        height: 20px;
-        border-radius: 9999px;
-        border: 2px solid #e9e9e9;
-        border-top-color: #7b7979;
-        animation: boot-spin 0.8s linear infinite;
+      #boot-splash .boot-help[hidden] { display: none; }
+      #boot-splash .boot-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 16px 24px;
+        border-radius: 8px;
+        background: var(--boot-bg);
       }
-      html.dark #boot-splash .boot-spinner {
-        border-color: #4a4a4a;
-        border-top-color: #a7a5a6;
-      }
-      #boot-splash p { margin: 0; font-size: 14px; color: #7b7979; }
-      html.dark #boot-splash p { color: #a7a5a6; }
+      #boot-splash p { margin: 0; font-size: 14px; color: var(--boot-text); }
       #boot-splash button {
-        margin-top: 4px;
         padding: 6px 16px;
         font-size: 14px;
         font-weight: 500;
@@ -79,12 +164,31 @@
         border-radius: 6px;
       }
       html.dark #boot-splash button { color: #ffffff; border-color: #a7a5a6; }
-      @keyframes boot-spin { to { transform: rotate(360deg); } }
     </style>
     <div id="boot-splash" role="status" aria-label="Loading chat">
-      <div class="boot-spinner" aria-hidden="true"></div>
-      <p id="boot-splash-hint" hidden>Still loading…</p>
-      <button id="boot-splash-retry" type="button" hidden>Retry</button>
+      <div class="boot-rail" aria-hidden="true"></div>
+      <div class="boot-column" aria-hidden="true">
+        <div class="boot-group"><i></i><i></i><i></i></div>
+        <div class="boot-group"><i></i><i></i><i></i></div>
+        <div class="boot-group"><i></i><i></i><i></i></div>
+      </div>
+      <div class="boot-main" aria-hidden="true">
+        <div class="boot-top"></div>
+        <div class="boot-header"></div>
+        <div class="boot-messages">
+          <div class="boot-row"><b></b><div><i></i><i></i></div></div>
+          <div class="boot-row"><b></b><div><i></i><i></i></div></div>
+          <div class="boot-row"><b></b><div><i></i><i></i></div></div>
+          <div class="boot-row"><b></b><div><i></i><i></i></div></div>
+          <div class="boot-row"><b></b><div><i></i><i></i></div></div>
+        </div>
+      </div>
+      <div class="boot-help" id="boot-splash-help" hidden>
+        <div class="boot-card">
+          <p>Still loading…</p>
+          <button id="boot-splash-retry" type="button">Retry</button>
+        </div>
+      </div>
     </div>
     <script>
       // Boot watchdog: the splash above only helps if a stalled boot offers a
@@ -92,15 +196,11 @@
       //  - the bundle has not executed within 12s (hung asset fetch), or
       //  - a script element failed to load (mid-deploy hash rotation, radio
       //    drop) — that never recovers on its own, so surface it immediately.
-      // React removing #boot-splash on first commit makes both no-ops.
+      // React removing #boot-splash makes both no-ops.
       (function () {
         function showRecovery() {
-          var splash = document.getElementById('boot-splash');
-          if (!splash) return;
-          var hint = document.getElementById('boot-splash-hint');
-          var retry = document.getElementById('boot-splash-retry');
-          if (hint) hint.hidden = false;
-          if (retry) retry.hidden = false;
+          var help = document.getElementById('boot-splash-help');
+          if (help) help.hidden = false;
         }
         var slowTimer = setTimeout(showRecovery, 12000);
         window.addEventListener(

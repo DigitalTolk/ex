@@ -22,9 +22,14 @@ func TestMessage_Tombstone(t *testing.T) {
 		PinnedAt:           &now,
 		PinnedBy:           "u2",
 		MessageAttachments: []MessageAttachment{{Title: "Build failed"}},
+		Meeting:            &Meeting{JoinURL: "https://teams.example.com/1"},
 	}
 
 	m.Tombstone()
+
+	if m.Meeting != nil {
+		t.Errorf("Meeting = %+v, want nil: a deleted message has no join link", m.Meeting)
+	}
 
 	if !m.Deleted {
 		t.Error("Deleted should be set")

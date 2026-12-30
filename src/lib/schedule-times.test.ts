@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCHEDULE_PRESETS, formatScheduleTime, scheduleTimeFor } from './schedule-times';
+import { nextHalfHour, SCHEDULE_PRESETS, formatScheduleTime, scheduleTimeFor } from './schedule-times';
 
 const at = (y: number, mo: number, d: number, h = 9, mi = 0) => new Date(y, mo - 1, d, h, mi);
 const clock = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -29,5 +29,18 @@ describe('schedule times', () => {
     expect(formatScheduleTime(nextYear, now)).toContain('2027');
     // An overdue (failed) one in the past reads as a date, too.
     expect(formatScheduleTime(at(2026, 10, 1), now)).toContain(at(2026, 10, 1).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
+  });
+});
+
+describe('nextHalfHour', () => {
+  it.each([
+    ['20:42', '21:00'],
+    ['20:45', '21:00'],
+    ['20:46', '21:30'],
+    ['20:15', '20:30'],
+    ['23:50', '00:30'],
+  ])('starts a meeting typed at %s at %s', (now, start) => {
+    const at = nextHalfHour(new Date(`2026-12-30T${now}:00`));
+    expect(at.toTimeString().slice(0, 5)).toBe(start);
   });
 });

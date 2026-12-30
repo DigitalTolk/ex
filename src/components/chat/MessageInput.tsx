@@ -22,6 +22,7 @@ import { useComposerToolbarState } from './useComposerToolbarState';
 import { useComposerUploads } from './useComposerUploads';
 import { useLinkDialog } from './useLinkDialog';
 import { useSlashCommands } from './useSlashCommands';
+import { LazyMeetingDialog } from './LazyMeetingDialog';
 import { useTypingPing } from './useTypingPing';
 import { useOptionalAuth } from '@/context/AuthContext';
 
@@ -181,7 +182,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   });
   useCancelOnOutsidePointer(rootRef, !!cancelOnOutsidePointer && isMobile && isEditingMode, onCancel);
   useComposerInView(rootRef, editorFocused);
-  const { slashCommands, commandError, pendingCommand, submitCommand } = useSlashCommands({
+  const { slashCommands, commandError, pendingCommand, submitCommand, commandForm, closeCommandForm } = useSlashCommands({
     variant,
     submitLabel,
     onCancel,
@@ -287,6 +288,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           {uploadError}
         </div>
       )}
+      {commandForm && <LazyMeetingDialog {...commandForm} onClose={closeCommandForm} />}
       {commandError && (
         <div
           className="mb-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive"

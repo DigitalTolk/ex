@@ -139,6 +139,9 @@ export interface Message {
   // subscription, not a mention). The reaction tooltip names them, since an
   // agent's run-state reactions look the same however it was invoked.
   agentWatchers?: Record<string, string>;
+  // The video meeting it started (/mstmeetings), drawn as a card; body stays
+  // its plain-text fallback.
+  meeting?: Meeting;
   // Echo of the sender's X-Client-Nonce (only on this client's own sends).
   clientNonce?: string;
   // Client-only: an optimistic row for a message still being sent, or one
@@ -152,6 +155,17 @@ export interface Message {
   version?: number;
   // Posted by its app with the app's token: its app buttons reach the app.
   appButtons?: boolean;
+}
+
+export interface Meeting {
+  joinURL: string;
+  title?: string;
+  // When a scheduled meeting starts; without it, it started with its message.
+  startAt?: string;
+  // People on its guest list, besides who started it.
+  invited?: number;
+  // The people picked for it; without them it is for the chat.
+  invitedIDs?: string[];
 }
 
 // ---- Blocks (an app's message layout; the server normalizes every one:
@@ -827,6 +841,7 @@ export type WireDriftChecks = [
   AssertAssignable<Required<Channel>, wire.Channel>,
   AssertAssignable<Required<Conversation>, wire.Conversation>,
   AssertAssignable<Required<Message>, wire.Message>,
+  AssertAssignable<Required<Meeting>, wire.Meeting>,
   AssertAssignable<Required<MessageAttachment>, wire.MessageAttachment>,
   AssertAssignable<Required<MessageDraft>, wire.MessageDraft>,
   AssertAssignable<Required<MarkUnreadResult>, wire.MarkUnreadResult>,
