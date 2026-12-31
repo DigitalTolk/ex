@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -43,6 +44,7 @@ func (h *CommandHandler) Run(w http.ResponseWriter, r *http.Request) {
 		Command    string `json:"command"`
 		ParentType string `json:"parentType"`
 		ParentID   string `json:"parentID"`
+		service.CommandOptions
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", err.Error())
@@ -58,7 +60,13 @@ func (h *CommandHandler) Run(w http.ResponseWriter, r *http.Request) {
 		UserID:     userID,
 		ParentID:   body.ParentID,
 		ParentType: body.ParentType,
+		Options:    body.CommandOptions,
 	})
+	var partly *service.CommandUserError
+	if msg != nil && errors.As(err, &partly) {
+		writeJSON(w, http.StatusOK, JSON{"message": msg, "notice": partly.Message})
+		return
+	}
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

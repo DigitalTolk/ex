@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -642,6 +643,7 @@ type fakeAttachmentRefMgr struct {
 	atts    map[string]*model.Attachment
 	loadErr error
 	loads   [][]string
+	readyMu sync.Mutex
 	readied []MediaGrant
 }
 
@@ -679,7 +681,9 @@ func (f *fakeAttachmentRefMgr) LoadMany(_ context.Context, ids []string) (map[st
 }
 
 func (f *fakeAttachmentRefMgr) ReadyForReader(_ context.Context, a *model.Attachment, grant MediaGrant) {
+	f.readyMu.Lock()
 	f.readied = append(f.readied, grant)
+	f.readyMu.Unlock()
 	a.URL = "https://media/" + a.ID + "?m=" + grant.MessageID
 }
 

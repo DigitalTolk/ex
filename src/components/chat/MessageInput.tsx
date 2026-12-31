@@ -8,7 +8,7 @@ import { MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_BODY_CHARS } from '@/lib/limit
 import { dispatchEditMessage } from '@/lib/window-events';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useAutoFocusTextInput, useSubmitOnEnter } from '@/hooks/useHardwareKeyboard';
-import { ComposerToolbar } from './ComposerToolbar';
+import { ComposerToolbar, PhoneMicButton } from './ComposerToolbar';
 import { ScheduledStrip } from './ScheduledStrip';
 import type { ScheduledMessage } from '@/types';
 import { ComposerLinkDialog } from './ComposerLinkDialog';
@@ -22,7 +22,14 @@ import { useComposerToolbarState } from './useComposerToolbarState';
 import { useComposerUploads } from './useComposerUploads';
 import { useLinkDialog } from './useLinkDialog';
 import { useSlashCommands } from './useSlashCommands';
+import { LazyMeetingDialog } from './LazyMeetingDialog';
 import { useTypingPing } from './useTypingPing';
+import { useVoiceNote, type VoiceIntent } from './useVoiceNote';
+import { VoiceRecorderBar } from './VoiceRecorderBar';
+import { canRecordVoice } from '@/lib/voice-recorder';
+import { composerValue } from '@/lib/office-upload';
+import { showToast } from '@/lib/toast';
+import { postMessage } from '@/hooks/useMessages';
 import { useOptionalAuth } from '@/context/AuthContext';
 
 export interface MessageInputValue {
@@ -181,7 +188,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   });
   useCancelOnOutsidePointer(rootRef, !!cancelOnOutsidePointer && isMobile && isEditingMode, onCancel);
   useComposerInView(rootRef, editorFocused);
-  const { slashCommands, commandError, pendingCommand, submitCommand } = useSlashCommands({
+  const { slashCommands, commandError, pendingCommand, submitCommand, commandForm, closeCommandForm } = useSlashCommands({
     variant,
     submitLabel,
     onCancel,
@@ -191,7 +198,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   });
   const emitTyping = useTypingPing(typingParentID, typingParentType, typingThreadRootID);
   const linkDialog = useLinkDialog(editorRef);
-  const { canSend, bodyCodepoints, bodyOverLimit, attachmentsOverLimit, handleSend, handleSchedule } = useComposerSubmit({
+  const { canSend, bodyCodepoints, bodyOverLimit, attachmentsOverLimit, handleSend, sendWith, handleSchedule } = useComposerSubmit({
     editorRef,
     body,
     drafts,
@@ -206,6 +213,34 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
     clearDraft,
     collapseMobileComposer,
   });
+
+  function addVoiceNote(chip: DraftAttachment) {
+    markLocallyEdited();
+    setDrafts((prev) => [...prev, chip]);
+  }
+  const voice = useVoiceNote({
+    // What can't go right now (the text is too long, a file is still
+    // uploading) keeps the note as a file on the message.
+    onReady: (chip, intent) => {
+      if (intent === 'attach' || !sendWith(chip)) addVoiceNote(chip);
+    },
+    // The chat was left first. onSend may already belong to the next chat, so
+    // the message goes to this one by its ID; a note not sent joins its draft.
+    onReadyAfterLeaving: (chip, intent) => {
+      const value = composerValue(body.trim(), [...drafts, chip]);
+      if (intent === 'attach') {
+        onDraftChange?.(value, { notify: true });
+        return;
+      }
+      const lost = () => showToast("Your voice note couldn't be sent.");
+      // A new conversation left before its first message has no chat yet.
+      if (!typingParentID || !typingParentType) lost();
+      else postMessage({ parentID: typingParentID, parentType: typingParentType, parentMessageID: typingThreadRootID }, value).catch(lost);
+    },
+  });
+  const recordsVoice = variant === 'composer' && !isEditingMode && canRecordVoice();
+  const voiceOpen = voice.phase !== 'idle';
+  const micInSendPlace = recordsVoice && isMobile && body.trim() === '' && drafts.length === 0;
 
   // ArrowUp in an empty composer asks the surrounding list to put the
   // user's most recent loaded message into edit mode (Slack/iMessage
@@ -224,7 +259,11 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
   // chips), which made them new functions per keystroke and re-rendered the
   // whole toolbar — format buttons, emoji and GIF pickers, the send/schedule
   // menu — on every character typed.
-  const sendNow = useEventCallback(handleSend);
+  // Send while a voice note records sends the note with whatever is written.
+  const sendNow = useEventCallback(() => {
+    if (voiceOpen) void voice.deliver('send');
+    else handleSend();
+  });
   const scheduleNow = useEventCallback(handleSchedule);
   const pickerOpenChange = useEventCallback(handleToolbarPickerOpenChange);
   const pasteFiles = useEventCallback(uploadFiles);
@@ -252,11 +291,25 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
       onPickerOpenChange={pickerOpenChange}
       onAttach={attach}
       onTakePhoto={takePhoto}
+      onRecordVoice={recordsVoice ? voice.start : undefined}
+      micInSendPlace={micInSendPlace}
       onSend={sendNow}
       onSchedule={onSchedule ? scheduleNow : undefined}
       onCancel={onCancel}
     />
   );
+
+  const recorderBar = (
+    <VoiceRecorderBar
+      phase={voice.phase}
+      recording={voice.recording}
+      intent={voice.intent}
+      onDiscard={voice.discard}
+      onDeliver={(intent: VoiceIntent) => void voice.deliver(intent)}
+    />
+  );
+  // Where the toolbar is; on an idle phone, where the text field is.
+  const recorderInRow = voiceOpen && !showToolbar;
 
   return (
     <div
@@ -287,6 +340,12 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           {uploadError}
         </div>
       )}
+      {voice.error && (
+        <div className="mb-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive" role="alert">
+          {voice.error}
+        </div>
+      )}
+      {commandForm && <LazyMeetingDialog {...commandForm} onClose={closeCommandForm} />}
       {commandError && (
         <div
           className="mb-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive"
@@ -383,8 +442,11 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           </div>
         )}
 
+        {recorderInRow && recorderBar}
         <div
-          className={`flex gap-2 px-3 py-2 mobile:transition-[padding] mobile:duration-200 mobile:ease-out ${
+          // Kept, not unmounted, while a phone's recording bar covers it: the
+          // editor holds what is being written.
+          className={`${recorderInRow ? 'hidden' : 'flex'} gap-2 px-3 py-2 mobile:transition-[padding] mobile:duration-200 mobile:ease-out ${
             compactMobileComposer
               // Compact mobile composer (idle): row sized to match
               // the 36px send button so the input text vertically
@@ -432,6 +494,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
           {!isEditingMode && !showToolbarSend && (() => {
             /* istanbul ignore next -- this standalone send button only renders when showToolbarSend is false, which on mobile coincides with the compact idle composer, so compactMobileComposer is always true here; the non-compact size arm is unreachable. */
             const sendSize = compactMobileComposer ? 'mobile:h-9 mobile:w-9' : 'mobile:h-11 mobile:w-11';
+            if (micInSendPlace) return <PhoneMicButton onClick={voice.start} />;
             return (
             <div className="flex shrink-0 self-end items-center gap-1">
               <Button
@@ -457,10 +520,10 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
               inert={showToolbar ? undefined : true}
               data-testid="composer-toolbar-reveal"
             >
-              <div className="min-h-0 overflow-hidden">{toolbarEverShown && toolbar}</div>
+              <div className="min-h-0 overflow-hidden">{showToolbar && voiceOpen ? recorderBar : toolbarEverShown && toolbar}</div>
             </div>
           ) : (
-            showToolbar && toolbar
+            showToolbar && (voiceOpen ? recorderBar : toolbar)
           )}
         </div>
       </div>

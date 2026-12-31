@@ -110,11 +110,13 @@ describe('AuthContext', () => {
     // The restore loop must also survive the second boot request failing at
     // the network level — refresh again and complete once the network is back.
     refreshAccessTokenMock.mockResolvedValue('t-1');
-    apiFetchMock
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce({
-        id: 'u-1', email: 'a@x.io', displayName: 'Alice', systemRole: 'member', status: 'active',
-      });
+    // By address: the first screen's data is asked for alongside it.
+    let failures = 1;
+    apiFetchMock.mockImplementation(async (url: string) => {
+      if (url !== '/api/v1/users/me') return [];
+      if (failures-- > 0) throw new Error('offline');
+      return { id: 'u-1', email: 'a@x.io', displayName: 'Alice', systemRole: 'member', status: 'active' };
+    });
     const screen = await render(
       <AuthProvider><Probe /></AuthProvider>,
     );

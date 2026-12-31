@@ -17,11 +17,14 @@ import { InAppLinkRouter } from '@/components/InAppLinkRouter';
 import LoginPage from '@/pages/LoginPage';
 import OIDCCallbackPage from '@/pages/OIDCCallbackPage';
 import ChatPage from '@/pages/ChatPage';
+import { ChatWarmUp } from '@/components/chat/ChatWarmUp';
 import { ChannelView } from '@/components/chat/ChannelView';
 import { ConversationView } from '@/components/chat/ConversationView';
 import { GENERAL_CHANNEL_SLUG } from '@/lib/roles';
 import { useKeyboardInsetTracker } from '@/hooks/useKeyboardInset';
-import { removeBootSplash } from '@/lib/boot-splash';
+import { startBootSplashExit } from '@/lib/boot-splash';
+import { pageLoaders } from '@/lib/page-loaders';
+import { useBootSplashHold } from '@/hooks/useBootSplashHold';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useServerVersionPoller } from '@/hooks/useServerVersion';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
@@ -31,35 +34,35 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 // eager on purpose: LoginPage + OIDCCallbackPage carry the sign-in flow and
 // ChatPage/ChannelView/ConversationView are where every session lands —
 // lazy-loading those would just add a fallback flash after auth.
-const DirectoriesPage = lazy(() => import('@/pages/DirectoriesPage'));
+const DirectoriesPage = lazy(pageLoaders.directory);
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
 const IncomingWebhooksPage = lazy(() => import('@/pages/IncomingWebhooksPage'));
 const CustomEmojiPage = lazy(() => import('@/pages/CustomEmojiPage'));
 const NewConversationPage = lazy(() => import('@/pages/NewConversationPage'));
-const ThreadsPage = lazy(() => import('@/pages/ThreadsPage'));
-const DraftsPage = lazy(() => import('@/pages/DraftsPage'));
-const AgentsPage = lazy(() => import('@/pages/AgentsPage'));
-const SkillsPage = lazy(() => import('@/pages/SkillsPage'));
-const ConnectorsPage = lazy(() => import('@/pages/ConnectorsPage'));
-const ProjectsPage = lazy(() => import('@/pages/ProjectsPage'));
+const ThreadsPage = lazy(pageLoaders.threads);
+const DraftsPage = lazy(pageLoaders.drafts);
+const AgentsPage = lazy(pageLoaders.agents);
+const SkillsPage = lazy(pageLoaders.skills);
+const ConnectorsPage = lazy(pageLoaders.connectors);
+const ProjectsPage = lazy(pageLoaders.projects);
 const ProjectDetailPage = lazy(() => import('@/pages/ProjectDetailPage'));
 const AdminAgentsPage = lazy(() => import('@/pages/AdminAgentsPage'));
 const AdminBotsPage = lazy(() => import('@/pages/AdminBotsPage'));
-const SchedulesPage = lazy(() => import('@/pages/SchedulesPage'));
+const SchedulesPage = lazy(pageLoaders.schedules);
 // Tiny layout shell — not worth its own chunk, and it must be there before
 // any of its lazy children resolve so the tab strip never flashes in late.
 import AiHubLayout from '@/pages/AiHubLayout';
 // Same reasoning as AiHubLayout: the shell must be present before its lazy
 // children resolve, so the tab strip never flashes in late.
 import AdminLayout from '@/pages/AdminLayout';
-const ActivityPage = lazy(() => import('@/pages/ActivityPage'));
-const SearchResultsPage = lazy(() => import('@/pages/SearchResultsPage'));
+const ActivityPage = lazy(pageLoaders.activity);
+const SearchResultsPage = lazy(pageLoaders.search);
 // Password recovery is a cold path (guest accounts only, rarely hit) — keep
 // it out of the boot bundle even though it sits next to the login flow.
 const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'));
 // Reached only from `ex-runner login`; handles its own sign-in redirect.
 const RunnerConnectPage = lazy(() => import('@/pages/RunnerConnectPage'));
-const RunnersPage = lazy(() => import('@/pages/RunnersPage'));
+const RunnersPage = lazy(pageLoaders.runners);
 // Eager like the chat views: ChannelView and ConversationView render it for
 // an unknown slug, so it is in the entry chunk either way, and a lazy()
 // wrapper only put a loading flash in front of an already-loaded page.
@@ -74,6 +77,7 @@ const SLOW_CONNECT_HINT_MS = 5_000;
 // which read as a dead blank app whenever the restore request stalled on a
 // flaky connection — always give the user signal and an exit.
 function AuthLoadingScreen() {
+  useBootSplashHold();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), SLOW_CONNECT_HINT_MS);
@@ -106,6 +110,21 @@ function AuthLoadingScreen() {
   );
 }
 
+// Shown while a page's code loads.
+function RouteLoading() {
+  useBootSplashHold();
+  return (
+    <div
+      className="flex h-full items-center justify-center"
+      role="status"
+      aria-label="Loading page"
+      data-testid="route-loading"
+    >
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -123,7 +142,12 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 function ChatHomeRoute() {
   const isMobile = useIsMobile();
   if (!isMobile) return <Navigate to={`/channel/${GENERAL_CHANNEL_SLUG}`} replace />;
-  return <div className="hidden" data-testid="mobile-channel-home" aria-hidden="true" />;
+  return (
+    <>
+      <div className="hidden" data-testid="mobile-channel-home" aria-hidden="true" />
+      <ChatWarmUp />
+    </>
+  );
 }
 
 function KeyboardInsetTracker() {
@@ -201,11 +225,9 @@ function AppRoutes() {
 }
 
 export default function App() {
-  // First React commit: dismiss the pre-bundle boot splash from index.html.
-  // From here on the in-app loading states (AuthLoadingScreen) own the screen.
-  useEffect(() => {
-    removeBootSplash();
-  }, []);
+  // From the first React commit the loading screen in index.html goes as soon
+  // as nothing on the first screen is loading any more.
+  useEffect(() => startBootSplashExit(), []);
 
   return (
     <QueryClientProvider client={queryClient}>
@@ -237,18 +259,7 @@ export default function App() {
                                   error boundary so a failed chunk fetch (stale
                                   deploy) latches a recoverable error screen
                                   instead of a blank page. */}
-                              <Suspense
-                                fallback={
-                                  <div
-                                    className="flex h-full items-center justify-center"
-                                    role="status"
-                                    aria-label="Loading page"
-                                    data-testid="route-loading"
-                                  >
-                                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-hidden="true" />
-                                  </div>
-                                }
-                              >
+                              <Suspense fallback={<RouteLoading />}>
                                 <AppRoutes />
                               </Suspense>
                             </RoutedErrorBoundary>

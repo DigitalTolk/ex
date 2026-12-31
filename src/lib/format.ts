@@ -98,6 +98,15 @@ export function formatBytes(n: number): string {
   return `${(n / MIB).toFixed(1)} MB`;
 }
 
+// A length of time as a player shows it: "0:07", "12:30", "1:02:03".
+export function formatClock(seconds: number): string {
+  const total = Math.floor(seconds);
+  const ss = String(total % 60).padStart(2, '0');
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}:${ss}`;
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${ss}`;
+}
+
 export function bytesToMib(bytes: number): number {
   return Math.round(bytes / MIB);
 }

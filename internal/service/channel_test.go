@@ -125,6 +125,24 @@ func TestChannelService_GetVisibleBySlug_AccessCases(t *testing.T) {
 	}
 }
 
+// Loading a chat ahead of a visit answers its members and joins nobody, not
+// even to a public channel.
+func TestChannelService_GetAsMember(t *testing.T) {
+	svc, channels, memberships, _, _ := setupChannelService()
+	channels.channels["pub"] = &model.Channel{ID: "pub", Slug: "pub", Type: model.ChannelTypePublic}
+	memberships.memberships["pub#user-1"] = &model.ChannelMembership{ChannelID: "pub", UserID: "user-1", Role: model.ChannelRoleMember}
+
+	if ch, err := svc.GetAsMember(context.Background(), "user-1", "pub"); err != nil || ch.ID != "pub" {
+		t.Fatalf("member: channel = %#v, err = %v", ch, err)
+	}
+	if _, err := svc.GetAsMember(context.Background(), "user-2", "pub"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("non-member err = %v, want ErrForbidden", err)
+	}
+	if _, joined := memberships.memberships["pub#user-2"]; joined {
+		t.Fatal("reading ahead joined the channel")
+	}
+}
+
 func TestChannelService_GetVisible_PublicChannelSelfJoins(t *testing.T) {
 	svc, channels, memberships, _, _ := setupChannelService()
 	channels.channels["pub"] = &model.Channel{ID: "pub", Slug: "pub", Type: model.ChannelTypePublic}

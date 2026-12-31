@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import { wsLiveQueryOptions } from '@/lib/query-client';
+import { userStateQuery } from '@/lib/chat-queries';
 import type { UserState } from '@/types';
 
 // "Ignore our own user-state echo" window, mirroring the drafts pattern:
@@ -36,18 +36,8 @@ const EMPTY_USER_STATE: UserState = {
 
 export function useUserState(options?: { enabled?: boolean }) {
   return useQuery<UserState>({
-    queryKey: queryKeys.userState(),
-    queryFn: async () => {
-      const state = await apiFetch<UserState>('/api/v1/user-state');
-      return {
-        threadNotifications: state.threadNotifications ?? [],
-        hiddenConversations: state.hiddenConversations ?? [],
-        hiddenSkills: state.hiddenSkills ?? [],
-        sidebarSorts: state.sidebarSorts ?? {},
-      };
-    },
+    ...userStateQuery(),
     enabled: options?.enabled ?? true,
-    ...wsLiveQueryOptions,
     placeholderData: EMPTY_USER_STATE,
   });
 }

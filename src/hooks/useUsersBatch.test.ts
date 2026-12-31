@@ -45,6 +45,24 @@ describe('useUsersBatch', () => {
     expect(result.current.map.size).toBe(0);
   });
 
+  // A view opened for the first time shows the names other views already have
+  // instead of flashing every row to its fallback.
+  it('shows the users already known while the rest load', () => {
+    client.setQueryData(queryKeys.usersBatch(['u-1']), [{ id: 'u-1', displayName: 'Alice' }]);
+    vi.mocked(apiFetch).mockImplementation(() => new Promise(() => {}));
+    const shownFor = (ids: string[]) => [...renderHook(() => useUsersBatch(ids), { wrapper }).result.current.map.keys()];
+    expect(shownFor(['u-1', 'u-2'])).toEqual(['u-1']);
+    expect(shownFor(['u-3'])).toEqual([]);
+  });
+
+  it('keeps the names of the last set while the next one loads', () => {
+    client.setQueryData(queryKeys.usersBatch(['u-1']), [{ id: 'u-1', displayName: 'Alice' }]);
+    vi.mocked(apiFetch).mockImplementation(() => new Promise(() => {}));
+    const { result, rerender } = renderHook(({ ids }) => useUsersBatch(ids), { wrapper, initialProps: { ids: ['u-1'] } });
+    rerender({ ids: ['u-3'] });
+    expect([...result.current.map.keys()]).toEqual(['u-1']);
+  });
+
   it('does not fetch for no ids', () => {
     renderHook(() => useUsersBatch([]), { wrapper });
     expect(apiFetch).not.toHaveBeenCalled();

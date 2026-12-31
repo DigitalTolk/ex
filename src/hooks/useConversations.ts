@@ -5,7 +5,7 @@ import { apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import { conversationQuery } from '@/lib/conversation-query';
 import { allUsersQuery } from '@/lib/people-query';
-import { wsLiveQueryOptions } from '@/lib/query-client';
+import { userConversationsQuery } from '@/lib/chat-queries';
 import { showToast } from '@/lib/toast';
 import { withoutDeactivated } from '@/lib/deactivated';
 import type { UserConversation, Conversation, UserStatus } from '@/types';
@@ -15,16 +15,7 @@ export function useUserConversations<T = UserConversation[]>(options?: {
   enabled?: boolean;
   select?: (rows: UserConversation[]) => T;
 }) {
-  return useQuery({
-    queryKey: queryKeys.userConversations(),
-    queryFn: async () => {
-      const res = await apiFetch<UserConversation[]>('/api/v1/conversations');
-      return Array.isArray(res) ? res : [];
-    },
-    ...wsLiveQueryOptions,
-    enabled: options?.enabled ?? true,
-    select: options?.select,
-  });
+  return useQuery({ ...userConversationsQuery(), enabled: options?.enabled ?? true, select: options?.select });
 }
 
 export function useConversation(conversationId: string | undefined) {

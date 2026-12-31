@@ -60,6 +60,9 @@ var claimedKinds = []claimedKind{
 // asked only of non-images: an image goes to the image checks, which decode
 // it.
 func claimedKindOf(a *model.Attachment) *claimedKind {
+	if a.Voice != nil {
+		return voiceKindOf(a.ContentType, a.Filename)
+	}
 	declared := normalizeContentType(a.ContentType)
 	ext := strings.ToLower(filepath.Ext(a.Filename))
 	for i := range claimedKinds {

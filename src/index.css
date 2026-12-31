@@ -198,7 +198,6 @@ body > :not(#root) {
 @theme {
   --animate-accordion-down: accordion-down 0.2s ease-out;
   --animate-accordion-up: accordion-up 0.2s ease-out;
-  --animate-loading-bar: loading-bar 1.4s ease-in-out infinite;
 
   /* Light theme — design system tokens (warm off-whites, per the Figma
    * light-mode frames)
@@ -295,6 +294,8 @@ body > :not(#root) {
   --color-file-presentation: #EA580C;
   --color-file-pdf: #DC2626;
   --color-file-foreground: #FFFFFF;
+  /* The meeting card's day tile and Join button, with white text; both themes. */
+  --color-meeting: #5B5FC7;
   --color-caution-foreground: #92400E;
   /* In-app notification banner (Toaster kind="notification"). It must never
    * blend into the surface it covers, so it gets its own distinct palette per
@@ -467,15 +468,6 @@ body > :not(#root) {
 
 @utility pr-safe-right {
   padding-right: env(safe-area-inset-right);
-}
-
-@keyframes loading-bar {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(300%);
-  }
 }
 
 @keyframes accordion-down {

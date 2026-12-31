@@ -504,12 +504,23 @@ func (h *ChannelHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Request
 
 // ListMessages returns messages for a channel. Supports ?cursor= for
 // older pagination, ?after= for newer pagination, and ?around=<msgId>
-// for a centred window (used by deep-link search results).
+// for a centred window (used by deep-link search results). With ?by=slug the
+// path names the channel by its slug: a page load knows only the address, and
+// this saves it the round trip for the ID. Unlike opening the channel (Get),
+// it never joins it: someone who isn't a member is refused as with an ID.
 func (h *ChannelHandler) ListMessages(w http.ResponseWriter, r *http.Request) {
 	id := pathParam(r, "id")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "missing_id", "channel ID is required")
 		return
+	}
+	if queryParam(r, "by", "") == "slug" {
+		ch, err := h.channelSvc.GetBySlug(r.Context(), id)
+		if err != nil {
+			writeServiceError(w, r, err)
+			return
+		}
+		id = ch.ID
 	}
 	listMessages(w, r, service.ParentChannel, id, h.messageSvc)
 }

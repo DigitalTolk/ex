@@ -43,6 +43,7 @@ import {
   useSaveDraft,
 } from '@/hooks/useDrafts';
 import type { DraftAttachment } from '@/components/chat/AttachmentChip';
+import { draftAttachmentsOf } from '@/lib/draft-attachments';
 import type { UserMapEntry } from './MessageList';
 import type { Message } from '@/types';
 import { RIGHT_PANEL_COVER_CLASS } from './right-panel';
@@ -220,20 +221,7 @@ export function ThreadPanel({
       : undefined,
   );
   const editDraftAttachments: DraftAttachment[] = activeEditingMessage
-    ? editAttachmentIDs
-        .map((id): DraftAttachment | null => {
-          const attachment = editAttachmentMap.get(id);
-          if (!attachment) return null;
-          return {
-            id: attachment.id,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-            url: attachment.url,
-            squareThumbnailURL: attachment.squareThumbnailURL,
-          };
-        })
-        .filter((draft): draft is DraftAttachment => draft !== null)
+    ? draftAttachmentsOf(editAttachmentIDs, editAttachmentMap)
     : [];
   const editReady =
     !activeEditingMessage ||

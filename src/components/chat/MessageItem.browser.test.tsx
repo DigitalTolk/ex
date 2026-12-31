@@ -62,6 +62,27 @@ function makeMessage(overrides: Partial<Message> = {}): Message {
 }
 
 describe('MessageItem browser behavior', () => {
+  it('shows its hover toolbar above the message, or at the top of the pane when the top of the message is out of view', async () => {
+    if (window.innerWidth <= 767) return;
+    await renderWithProviders(
+      <div data-testid="pane" style={{ height: 200, overflowY: 'auto' }}>
+        <div style={{ height: 100 }} />
+        <MessageItem message={makeMessage({ body: Array.from({ length: 30 }, (_, i) => `Line ${i}`).join('\n\n') })} authorName="Alice" isOwn={false} channelId="channel-1" />
+      </div>,
+    );
+    const pane = document.querySelector<HTMLElement>('[data-testid="pane"]')!;
+    const row = document.querySelector<HTMLElement>('[data-message-id]')!;
+    await hoverRow(row);
+    const bar = () => document.querySelector('[role="toolbar"][aria-label="Message actions"]')!.getBoundingClientRect();
+    // It touches the row, so the pointer can get to it, and covers none of it.
+    const overlap = bar().bottom - row.getBoundingClientRect().top;
+    expect(overlap).toBeGreaterThan(0);
+    expect(overlap).toBeLessThanOrEqual(4);
+    pane.scrollTop = 300;
+    expect(row.getBoundingClientRect().top).toBeLessThan(pane.getBoundingClientRect().top);
+    expect(Math.round(bar().top - pane.getBoundingClientRect().top)).toBe(4);
+  });
+
   it('opens the desktop inline message editor after an empty settled attachment lookup', async () => {
     if (window.innerWidth <= 767) return;
     useAttachmentsBatchMock.mockReturnValue({ map: new Map(), isLoading: false });

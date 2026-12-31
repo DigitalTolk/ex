@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MessageItem } from './MessageItem';
@@ -7,7 +7,7 @@ import { attachScrollHoverPause } from '@/lib/scroll-hover-pause';
 import { deriveThreadMeta, isOwnMessage } from '@/lib/message-users';
 import { messageRowPropsEqual, type MessageRowProps } from './message-row-equal';
 import type { Message, UserStatus } from '@/types';
-import { buildMessageListRows, nextVirtuosoState } from './MessageListRows';
+import { buildMessageListRows, nextVirtuosoState, tailRows, type MessageListRow } from './MessageListRows';
 import { shouldAutoStickMessageList } from './message-list-autostick';
 import { keepBottomEdge } from '@/lib/keep-bottom-edge';
 import { NewBelowPill, UnreadBanner, UnreadDivider } from './UnreadMarkers';
@@ -39,7 +39,9 @@ import { useMessageListChrome } from './useMessageListChrome';
 // long runs of grouped history 26px. The old 88 booked a 50-row page ~2700px
 // too tall and the corrections showed as jitter when scrolling up fast.
 const DEFAULT_MESSAGE_ROW_HEIGHT = 30;
-// Longest the loading skeletons may cover a list that hasn't painted rows.
+// Growth this soon after a click or a key in the list is the reader's doing.
+const PRESS_GROWTH_MS = 500;
+// Longest the first paint may stand in for a list that hasn't painted rows.
 const LIST_PAINT_CAP_MS = 2000;
 // Tailwind's animate-pulse cycle.
 const SKELETON_PULSE_MS = 2000;
@@ -160,6 +162,7 @@ function VirtuosoMessageList({
   const atBottomRef = useRef(true);
   const lastScrollerTopRef = useRef(0);
   const autoStickSuppressedUntilRef = useRef(0);
+  const lastPressRef = useRef(-Infinity);
   const detachScrollerRef = useRef<(() => void) | null>(null);
 
   // Ready gate: Virtuoso can fire `startReached` during its initial
@@ -249,11 +252,13 @@ function VirtuosoMessageList({
   // Set once the person scrolls themselves (wheel/touch/key); ends the
   // initial bottom settle below.
   const userScrolledRef = useRef(false);
+  // The top of the loaded messages came near, but nobody has scrolled up yet:
+  // the older page waits until they do (startReached).
   const olderWaitingRef = useRef(false);
   const olderPagingRef = useRef<OlderPaging>({ hasNextPage, isFetchingNextPage, fetchNextPage });
 
-  // See ListCover: lifted once the first rows are rendered.
-  const coverRef = useRef<ListCoverHandle>(null);
+  // See FirstPaint: lifted once the list shows the same rows.
+  const firstPaintRef = useRef<FirstPaintHandle>(null);
 
   // Render against the synced internal state, not the freshly arrived
   // `rows` prop — this is what guarantees `data` and `firstItemIndex`
@@ -322,6 +327,17 @@ function VirtuosoMessageList({
     };
     chase(SCROLL_STABILIZE_MAX_FRAMES);
   }, [canAutoStickToBottom, scrollToBottom]);
+
+  // A row can get its height late, long after the list has settled: a picture
+  // or a task card arriving from the server. Someone at the newest messages
+  // stays there. This runs before the frame is painted, so nothing is seen to
+  // move. Not when they made it grow themselves (opened a long message): the
+  // view then stays where they clicked.
+  const keepAtTail = useCallback(() => {
+    if (performance.now() - lastPressRef.current < PRESS_GROWTH_MS || !canAutoStickToBottom()) return;
+    const scroller = scrollerRef.current;
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  }, [canAutoStickToBottom]);
 
   // --- Unread line visibility -------------------------------------------
   // Where the line is relative to the viewport drives the banner (above) and
@@ -535,9 +551,15 @@ function VirtuosoMessageList({
     };
     // The user scrolling themselves lets go of a linked message and ends the
     // initial bottom settle.
-    const onUserScroll = () => {
+    const onUserScroll = (event: Event) => {
       anchorHeldRef.current = false;
       userScrolledRef.current = true;
+      if (event.type === 'pointerdown' || event.type === 'keydown') lastPressRef.current = performance.now();
+      // The pane has grown to fit all there is: no scroll will ask for more.
+      if (olderWaitingRef.current && scroller.scrollHeight <= scroller.clientHeight) {
+        olderWaitingRef.current = false;
+        loadOlder(olderPagingRef.current);
+      }
     };
     const userScrollEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
     scroller.addEventListener('scroll', onScroll, { passive: true });
@@ -588,6 +610,69 @@ function VirtuosoMessageList({
       </div>
     );
   }
+
+  const renderRow = (row: MessageListRow, onSeen?: () => void) => {
+    /* istanbul ignore next -- react-virtuoso can momentarily call itemContent with an undefined row during prepend/firstItemIndex reconciliation; not deterministically reproducible. */
+    if (!row) return null;
+    if (row.kind === 'unread') {
+      // In the messages' centred column, so the line starts and ends
+      // where they do.
+      return (
+        <div className="mx-auto w-full max-w-4xl">
+          <UnreadDivider onSeen={onSeen} retired={unreadSeen} />
+        </div>
+      );
+    }
+    return row.kind === 'day' ? (
+      <div
+        data-testid="day-divider"
+        className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-2 mobile:px-3"
+        role="separator"
+      >
+        <div className="flex-1 border-t border-border" />
+        <span className="text-xs font-medium text-muted-foreground">
+          {formatDayHeading(row.date)}
+        </span>
+        <div className="flex-1 border-t border-border" />
+      </div>
+    ) : (
+      <MessageRow
+        row={row}
+        userMap={userMap}
+        userLookup={userLookup}
+        // Only this row's entry: the Map is rebuilt on every list change,
+        // and passing it made every mounted row re-render per send.
+        threadMetaEntry={threadMeta.get(row.message.id)}
+        currentUserId={currentUserId}
+        channelId={channelId}
+        channelSlug={channelSlug}
+        conversationId={conversationId}
+        onReplyInThread={onReplyInThread}
+        onEditMessage={onEditMessage}
+        highlighted={row.message.id === highlightedMessageId}
+        onContentHeightChange={handleContentHeightChange}
+        quickReactions={quickReactions}
+        readOnly={readOnly}
+        threadHasNew={unreadThreads.has(row.message.id)}
+        reminder={reminders.get(row.message.id)}
+      />
+    );
+  };
+  // The newest rows, enough to fill any chat pane this window can hold.
+  const renderTail = () => {
+    const tail = tailRows(renderRows, window.innerHeight);
+    return (
+      <>
+        {tail.length === renderRows.length && <Header />}
+        <div className="mt-auto">
+          {tail.map((row) => (
+            <div key={row.key}>{renderRow(row)}</div>
+          ))}
+        </div>
+        <Footer />
+      </>
+    );
+  };
 
   // Intro and message rows use the same px-4 horizontal padding so
   // the "This is the very beginning…" card lines up with the
@@ -643,8 +728,14 @@ function VirtuosoMessageList({
         followOutput={hasPreviousPage ? false : followLiveOutput}
         scrollerRef={handleScrollerRef}
         startReached={() => {
-          // Not under a linked message the person is still on — see anchorHeldRef.
-          olderWaitingRef.current = anchorHeldRef.current;
+          // Not under a linked message the person is still on — see
+          // anchorHeldRef — nor above someone still at the newest messages:
+          // a page of short ones is all within the overscan, so every such
+          // chat loaded a second page on opening, and moved for a frame as
+          // it came in. Without room to scroll up, it loads right away.
+          const scroller = scrollerRef.current;
+          const atTail = canAutoStickToBottom() && !!scroller && scroller.scrollHeight > scroller.clientHeight;
+          olderWaitingRef.current = anchorHeldRef.current || atTail;
           if (!olderWaitingRef.current) loadOlder({ hasNextPage, isFetchingNextPage, fetchNextPage });
         }}
         endReached={() => {
@@ -653,6 +744,7 @@ function VirtuosoMessageList({
           }
         }}
         components={{ Header, Footer }}
+        totalListHeightChanged={keepAtTail}
         rangeChanged={(range) => {
           renderedRangeRef.current = range;
           scheduleDividerMeasure();
@@ -661,55 +753,9 @@ function VirtuosoMessageList({
         // once they have.
         itemsRendered={(items) => {
           scheduleDividerMeasure();
-          if (items.length > 0) coverRef.current!.reveal();
+          if (items.length > 0) firstPaintRef.current!.lift();
         }}
-        itemContent={(_index, row) => {
-          /* istanbul ignore next -- react-virtuoso can momentarily call itemContent with an undefined row during prepend/firstItemIndex reconciliation; not deterministically reproducible. */
-          if (!row) return null;
-          if (row.kind === 'unread') {
-            // In the messages' centred column, so the line starts and ends
-            // where they do.
-            return (
-              <div className="mx-auto w-full max-w-4xl">
-                <UnreadDivider onSeen={retireDivider} retired={unreadSeen} />
-              </div>
-            );
-          }
-          return row.kind === 'day' ? (
-            <div
-              data-testid="day-divider"
-              className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-2 mobile:px-3"
-              role="separator"
-            >
-              <div className="flex-1 border-t border-border" />
-              <span className="text-xs font-medium text-muted-foreground">
-                {formatDayHeading(row.date)}
-              </span>
-              <div className="flex-1 border-t border-border" />
-            </div>
-          ) : (
-            <MessageRow
-              row={row}
-              userMap={userMap}
-              userLookup={userLookup}
-              // Only this row's entry: the Map is rebuilt on every list change,
-              // and passing it made every mounted row re-render per send.
-              threadMetaEntry={threadMeta.get(row.message.id)}
-              currentUserId={currentUserId}
-              channelId={channelId}
-              channelSlug={channelSlug}
-              conversationId={conversationId}
-              onReplyInThread={onReplyInThread}
-              onEditMessage={onEditMessage}
-              highlighted={row.message.id === highlightedMessageId}
-              onContentHeightChange={handleContentHeightChange}
-              quickReactions={quickReactions}
-              readOnly={readOnly}
-              threadHasNew={unreadThreads.has(row.message.id)}
-              reminder={reminders.get(row.message.id)}
-            />
-          );
-        }}
+        itemContent={(_index, row) => renderRow(row, retireDivider)}
         className="flex-1"
       />
       {showUnreadMarker && dividerPos === 'above' ? (
@@ -719,28 +765,56 @@ function VirtuosoMessageList({
       {hasPreviousPage && missedArrivals > 0 ? (
         <NewBelowPill count={missedArrivals} onClick={() => onJumpToLatest?.()} />
       ) : null}
-      <ListCover ref={coverRef} />
+      <FirstPaint ref={firstPaintRef} scrollerRef={scrollerRef} userScrolledRef={userScrolledRef} renderTail={anchorIndex < 0 ? renderTail : undefined} />
     </div>
     </MessageRowDataProvider>
   );
 }
 
-type ListCoverHandle = { reveal: () => void };
+type FirstPaintHandle = { lift: () => void };
 
-// ListCover keeps the loading skeletons over a freshly mounted list until its
-// first rows are on screen: Virtuoso mounts empty and measures for a few
-// frames before painting any, which showed as a blank pane between the
-// skeletons and the messages. Its own state, so lifting it re-renders only
-// the cover, not the list; a cap makes sure it can never get stuck.
-function ListCover({ ref }: { ref: Ref<ListCoverHandle> }) {
+// FirstPaint shows a freshly mounted list's newest messages from the very
+// first frame. Virtuoso mounts empty and measures for some eight frames before
+// it has painted its rows at the bottom, so every switch went through an empty
+// pane (or skeletons), even to a chat already in memory. These are the same
+// rows in the same place, without measuring, over the list until it has caught
+// up; then they go and nothing moves. Clicks and scrolls reach the list
+// underneath. A list opened at a linked message has no such known place, and
+// keeps the loading skeletons that came before it. Its own state, so lifting
+// it re-renders nothing else; a cap makes sure it can never get stuck.
+function FirstPaint({
+  ref,
+  scrollerRef,
+  userScrolledRef,
+  renderTail,
+}: {
+  ref: Ref<FirstPaintHandle>;
+  scrollerRef: RefObject<HTMLElement | null>;
+  userScrolledRef: RefObject<boolean>;
+  renderTail?: () => ReactNode;
+}) {
   const [shown, setShown] = useState(true);
+  // Fixed for the list's life, so the handle below never changes hands.
+  const [atTail] = useState(!!renderTail);
   const frameRef = useRef(0);
   useImperativeHandle(ref, () => ({
-    reveal: () => {
-      // One frame for the first rows to settle where they belong.
-      if (!frameRef.current) frameRef.current = requestAnimationFrame(() => setShown(false));
+    lift: () => {
+      if (frameRef.current) return;
+      const check = () => {
+        const list = scrollerRef.current;
+        const away = list ? list.scrollHeight - list.scrollTop - list.clientHeight : 0;
+        const settling = atTail && away > MESSAGE_LIST_AT_BOTTOM_THRESHOLD_PX && !userScrolledRef.current;
+        // Virtuoso keeps its rows invisible for a while after placing them.
+        const row = list?.querySelector('[data-item-index]');
+        if (settling || (row && getComputedStyle(row).visibility === 'hidden')) {
+          frameRef.current = requestAnimationFrame(check);
+        } else {
+          setShown(false);
+        }
+      };
+      frameRef.current = requestAnimationFrame(check);
     },
-  }), []);
+  }), [atTail, scrollerRef, userScrolledRef]);
   useEffect(() => {
     const cap = window.setTimeout(() => setShown(false), LIST_PAINT_CAP_MS);
     return () => {
@@ -750,8 +824,15 @@ function ListCover({ ref }: { ref: Ref<ListCoverHandle> }) {
   }, []);
   if (!shown) return null;
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex flex-col bg-background" data-testid="message-list-cover">
-      <Skeletons />
+    <div
+      aria-hidden
+      inert
+      // Reversed, a scroller stands at its end by itself, also when the pane
+      // or a message in it changes height.
+      className="pointer-events-none absolute inset-0 z-10 flex flex-col-reverse overflow-y-auto bg-background"
+      data-testid="message-list-first-paint"
+    >
+      <div className="flex min-h-full shrink-0 flex-col">{atTail && renderTail ? renderTail() : <Skeletons />}</div>
     </div>
   );
 }

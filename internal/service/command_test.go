@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/DigitalTolk/ex/internal/model"
@@ -70,7 +71,7 @@ func TestCommandServiceRunDispatches(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("Run = (%v, %v), want the command's message", got, err)
 	}
-	if cmd.got == nil || *cmd.got != req {
+	if cmd.got == nil || !reflect.DeepEqual(*cmd.got, req) {
 		t.Errorf("command received %+v, want %+v", cmd.got, req)
 	}
 }

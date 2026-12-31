@@ -15,7 +15,8 @@ import (
 //   - ?cursor=<msgId>  – messages strictly older than cursor (default)
 //
 // Responses always carry hasMoreOlder + hasMoreNewer so the client can
-// drive bidirectional infinite scroll without a second probe call.
+// drive bidirectional infinite scroll without a second probe call. With
+// ?files=1 they also carry the messages' attachments (see WindowAttachments).
 func listMessages(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -24,6 +25,13 @@ func listMessages(
 ) {
 	userID := middleware.UserIDFromContext(r.Context())
 	limit := clampInt(queryInt(r, "limit", 50), 1, service.MaxMessageListLimit)
+	write := func(msgs []*model.Message, hasMoreOlder, hasMoreNewer bool) {
+		var files map[string][]*model.Attachment
+		if queryParam(r, "files", "") == "1" {
+			files = svc.WindowAttachments(r.Context(), userID, parentID, parentType, msgs)
+		}
+		writeMessageWindow(w, msgs, files, hasMoreOlder, hasMoreNewer)
+	}
 
 	if around := queryParam(r, "around", ""); around != "" {
 		before := clampInt(queryInt(r, "before", limit/2), 0, service.MaxMessageListLimit)
@@ -33,7 +41,7 @@ func listMessages(
 			writeServiceError(w, r, err)
 			return
 		}
-		writeMessageWindow(w, msgs, hasMoreOlder, hasMoreNewer)
+		write(msgs, hasMoreOlder, hasMoreNewer)
 		return
 	}
 
@@ -43,7 +51,7 @@ func listMessages(
 			writeServiceError(w, r, err)
 			return
 		}
-		writeMessageWindow(w, msgs, false, hasMore)
+		write(msgs, false, hasMore)
 		return
 	}
 
@@ -53,13 +61,18 @@ func listMessages(
 		writeServiceError(w, r, err)
 		return
 	}
-	writeMessageWindow(w, msgs, hasMore, false)
+	write(msgs, hasMore, false)
 }
 
 // writeMessageWindow encodes the bidirectional message list response.
 // Both cursors are derived from the page bounds so the frontend can
-// page in either direction with a single round-trip per scroll edge.
-func writeMessageWindow(w http.ResponseWriter, msgs []*model.Message, hasMoreOlder, hasMoreNewer bool) {
+// page in either direction with a single round-trip per scroll edge. files
+// is nil unless the request asked for the attachments.
+func writeMessageWindow(w http.ResponseWriter, msgs []*model.Message, files map[string][]*model.Attachment, hasMoreOlder, hasMoreNewer bool) {
+	writeJSON(w, http.StatusOK, messageWindow(msgs, files, hasMoreOlder, hasMoreNewer))
+}
+
+func messageWindow(msgs []*model.Message, files map[string][]*model.Attachment, hasMoreOlder, hasMoreNewer bool) JSON {
 	if msgs == nil {
 		msgs = []*model.Message{}
 	}
@@ -69,11 +82,15 @@ func writeMessageWindow(w http.ResponseWriter, msgs []*model.Message, hasMoreOld
 		newestID = msgs[0].ID
 		oldestID = msgs[len(msgs)-1].ID
 	}
-	writeJSON(w, http.StatusOK, JSON{
+	body := JSON{
 		"items":        msgs,
 		"hasMoreOlder": hasMoreOlder,
 		"hasMoreNewer": hasMoreNewer,
 		"oldestID":     oldestID,
 		"newestID":     newestID,
-	})
+	}
+	if files != nil {
+		body["attachments"] = files
+	}
+	return body
 }

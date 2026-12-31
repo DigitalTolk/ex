@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { createElement, forwardRef, useImperativeHandle, type ComponentType, type Ref } from 'react';
@@ -125,6 +125,9 @@ const defaultProps = {
   pages: [],
 };
 
+// The rows are briefly drawn twice (MessageList's FirstPaint): look in the list.
+const inList = () => within(document.querySelector<HTMLElement>('[data-virtuoso-scroller]')!);
+
 describe('MessageList thread summaries', () => {
   // The root message keeps its identity when a reply lands in the loaded
   // history; the root's summary (who replied) still has to follow.
@@ -141,10 +144,10 @@ describe('MessageList thread summaries', () => {
       </QueryClientProvider>
     );
     const { rerender } = render(wrap([{ items: [reply('r-1', 'user-2', 10), root] }]));
-    expect(screen.getByTestId('thread-action-avatar-user-2')).toBeInTheDocument();
-    expect(screen.queryByTestId('thread-action-avatar-user-1')).toBeNull();
+    expect(inList().getByTestId('thread-action-avatar-user-2')).toBeInTheDocument();
+    expect(inList().queryByTestId('thread-action-avatar-user-1')).toBeNull();
     rerender(wrap([{ items: [reply('r-2', 'user-1', 20), reply('r-1', 'user-2', 10), root] }]));
-    expect(screen.getByTestId('thread-action-avatar-user-1')).toBeInTheDocument();
+    expect(inList().getByTestId('thread-action-avatar-user-1')).toBeInTheDocument();
   });
 });
 
@@ -204,7 +207,7 @@ describe('MessageList', () => {
         intro={<div data-testid="my-intro">Welcome</div>}
       />,
     );
-    expect(screen.getByTestId('my-intro')).toBeInTheDocument();
+    expect(inList().getByTestId('my-intro')).toBeInTheDocument();
   });
 
   it('does NOT render the intro while older pages are still available (hasNextPage=true)', () => {
@@ -228,8 +231,8 @@ describe('MessageList', () => {
         isFetchingNextPage={true}
       />,
     );
-    expect(screen.getByTestId('message-list-load-more')).toBeInTheDocument();
-    expect(screen.getByText('Loading earlier messages…')).toBeInTheDocument();
+    expect(inList().getByTestId('message-list-load-more')).toBeInTheDocument();
+    expect(inList().getByText('Loading earlier messages…')).toBeInTheDocument();
   });
 
   it('shows the load-newer sentinel + Loading newer… text when fetching newer pages (deep-link mode)', () => {
@@ -289,7 +292,7 @@ describe('MessageList', () => {
         intro={<div data-testid="my-intro">Welcome</div>}
       />,
     );
-    const intro = screen.getByTestId('my-intro');
+    const intro = inList().getByTestId('my-intro');
     const wrapper = intro.parentElement;
     expect(wrapper?.className).toContain('px-4');
   });

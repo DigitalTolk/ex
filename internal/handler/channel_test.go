@@ -219,6 +219,7 @@ type dataMessageStore struct {
 	mu        sync.Mutex
 	lastLimit int
 	limits    []int
+	listErr   error // fails every list when set
 }
 
 func newDataMessageStore() *dataMessageStore {
@@ -257,6 +258,9 @@ func (s *dataMessageStore) ListMessages(_ context.Context, parentID string, befo
 	s.lastLimit = limit
 	s.limits = append(s.limits, limit)
 	s.mu.Unlock()
+	if s.listErr != nil {
+		return nil, false, s.listErr
+	}
 	var result []*model.Message
 	for _, msg := range s.messages {
 		if msg.ParentID == parentID {

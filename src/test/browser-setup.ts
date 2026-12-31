@@ -9,6 +9,9 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { resetAllStores } from './store-reset';
 import { parkMouse } from './hover';
 import { resetAppStateForTests } from './app-state-reset';
+import { ensureMediaRecorder } from './media-recorder';
+
+ensureMediaRecorder();
 
 // Every zustand store starts each test at its initial state (./store-reset).
 vi.mock('zustand', async (importOriginal) => {

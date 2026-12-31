@@ -6,7 +6,8 @@ import { apiFetch } from '@/lib/api';
 import { isImageAttachment, isVideoAttachment, uploadContentType } from '@/lib/file-helpers';
 import { readVideoPoster } from '@/lib/video-poster';
 import { queryKeys } from '@/lib/query-keys';
-import type { Attachment } from '@/types';
+import { attachmentsBatchKey, type AttachmentAccessContext } from '@/lib/window-attachments';
+import type { Attachment, VoiceNote } from '@/types';
 
 interface UploadInitResponse {
   id: string;
@@ -67,14 +68,16 @@ async function readImageDimensions(file: File): Promise<{ width?: number; height
   });
 }
 
-interface UploadCallbacks {
+interface UploadOptions {
+  // A voice note's length and waveform.
+  voice?: VoiceNote;
   onInit?: (init: UploadInitResponse) => void;
   onProgress?: (fraction: number) => void;
 }
 
 export async function uploadAttachment(
   file: File,
-  callbacks: UploadCallbacks = {},
+  options: UploadOptions = {},
 ): Promise<UploadInitResponse> {
   const [sha, dims, poster] = await Promise.all([
     sha256File(file),
@@ -91,15 +94,16 @@ export async function uploadAttachment(
       sha256: sha,
       width: dims.width ?? poster?.width,
       height: dims.height ?? poster?.height,
+      voice: options.voice,
     }),
   });
-  callbacks.onInit?.(init);
+  options.onInit?.(init);
   if (!init.alreadyExists) {
-    await uploadToS3(file, init, (fraction) => callbacks.onProgress?.(fraction * 0.9));
+    await uploadToS3(file, init, (fraction) => options.onProgress?.(fraction * 0.9));
   }
   if (poster) await uploadPoster(init.id, poster.poster);
   await processAttachment(init.id);
-  callbacks.onProgress?.(1);
+  options.onProgress?.(1);
   return init;
 }
 
@@ -202,11 +206,7 @@ async function runUppyUpload(file: File, init: UploadInitResponse, resume: boole
   }
 }
 
-export interface AttachmentAccessContext {
-  parentID?: string;
-  parentType?: 'channel' | 'conversation';
-  messageID?: string;
-}
+export type { AttachmentAccessContext };
 
 function attachmentContextQuery(ctx?: AttachmentAccessContext): string {
   const params = new URLSearchParams();
@@ -236,10 +236,9 @@ export function useAttachmentsBatch(ids: string[], ctx?: AttachmentAccessContext
   // Sort for a stable cache key — same set of IDs in any order shares a query.
   const sorted = useMemo(() => [...ids].sort(), [ids]);
   const key = sorted.join(',');
-  const ctxKey = `${ctx?.parentType ?? ''}:${ctx?.parentID ?? ''}:${ctx?.messageID ?? ''}`;
 
   const query = useQuery({
-    queryKey: queryKeys.attachmentsBatch(`${key}:${ctxKey}`),
+    queryKey: attachmentsBatchKey(key, ctx),
     queryFn: async () => {
       const params = new URLSearchParams({ ids: key });
       if (ctx?.parentID) params.set('parentID', ctx.parentID);

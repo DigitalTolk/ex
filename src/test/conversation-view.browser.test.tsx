@@ -653,6 +653,8 @@ describe('conversation route (full route, real browser)', () => {
     });
     const screen = await renderRoute(`/conversation/${DM_ID}`);
     await expect.element(screen.getByText('hello from alice')).toBeVisible();
+    // The first paint's copy of the row takes no pointer; the list's own does.
+    await expect.poll(() => document.querySelector('[data-testid="message-list-first-paint"]')).toBeNull();
     // The toolbar mounts on hover.
     await hoverRow(document.querySelector('[data-message-id]'));
     await vi.waitFor(() => {
@@ -775,7 +777,8 @@ describe('conversation route (full route, real browser)', () => {
       threadReplies: {
         'm-root': Array.from({ length: 30 }, (_, i) =>
           aliceMessage(DM_ID, {
-            id: `r-${String(i).padStart(3, '0')}`,
+            // Before the sent reply's m-sent-1, as real ids run in time order.
+            id: `m-r-${String(i).padStart(3, '0')}`,
             parentMessageID: 'm-root',
             body: `reply ${i}`,
             createdAt: new Date(Date.UTC(2026, 4, 1, 11, i + 1)).toISOString(),
@@ -790,6 +793,7 @@ describe('conversation route (full route, real browser)', () => {
 
     await sendDroppedImage(screen, screen.getByText('reply 29').element() as HTMLElement, scroller);
     await expect.poll(() => distanceFromBottom(scroller)).toBeLessThan(4);
+    expect([...scroller.querySelectorAll('[data-message-id]')].at(-1)?.getAttribute('data-message-id')).toBe('m-sent-1');
   });
 
   it('routes dropped files into the composer upload pipeline', async () => {
@@ -1010,7 +1014,7 @@ describe('mobile inline editing (conversation composer)', () => {
     await expect.element(screen.getByRole('button', { name: 'Save' })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await screen.getByRole('button', { name: 'Cancel' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
   });
 
   it('saves an edited own message via the mobile composer (changed body → PATCH)', async () => {
@@ -1032,7 +1036,7 @@ describe('mobile inline editing (conversation composer)', () => {
       expect(fetchCalls().some((u) => u.startsWith('PATCH') && u.includes(`/conversations/${DM_ID}/messages/own-2`))).toBe(true);
     }, { timeout: 15000 });
     // onSuccess closes the editor.
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
   });
 
   it('closes the mobile editor without a PATCH when nothing changed (incl. attachment list)', async () => {
@@ -1055,7 +1059,7 @@ describe('mobile inline editing (conversation composer)', () => {
       expect(document.body.textContent ?? '').toContain('same.png');
     }, { timeout: 15000 });
     await screen.getByRole('button', { name: 'Save' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
     expect(fetchCalls().some((u) => u.startsWith('PATCH') && u.includes('/messages/own-same'))).toBe(false);
   });
 

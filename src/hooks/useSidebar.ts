@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import { wsLiveQueryOptions } from '@/lib/query-client';
+import { sidebarCategoriesQuery } from '@/lib/chat-queries';
 import type { SidebarReorderUpdate } from '@/lib/sidebar-reorder';
 import type { SidebarCategory, UserChannel, UserConversation } from '@/types';
 
@@ -65,15 +65,7 @@ function optimisticSidebarAttr(body: Record<string, unknown>): Partial<SidebarAt
 
 // useCategories returns the user's sidebar categories.
 export function useCategories(options?: { enabled?: boolean }) {
-  return useQuery<SidebarCategory[]>({
-    queryKey: queryKeys.sidebarCategories(),
-    queryFn: async () => {
-      const res = await apiFetch<SidebarCategory[]>('/api/v1/sidebar/categories');
-      return Array.isArray(res) ? res : [];
-    },
-    enabled: options?.enabled ?? true,
-    ...wsLiveQueryOptions,
-  });
+  return useQuery<SidebarCategory[]>({ ...sidebarCategoriesQuery(), enabled: options?.enabled ?? true });
 }
 
 export function useCreateCategory() {

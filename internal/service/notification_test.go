@@ -1245,6 +1245,8 @@ func TestNotificationBody_WebhookAttachmentSynthesis(t *testing.T) {
 		{"whitespace-only fields are skipped", att(model.MessageAttachment{Fallback: "   ", Title: "  Real title  "}), "Real title"},
 		{"entirely empty attachment yields empty", att(model.MessageAttachment{}), ""},
 		{"falls through to a later non-empty attachment", &model.Message{MessageAttachments: []model.MessageAttachment{{}, {Title: "second one"}}}, "second one"},
+		{"a voice note says what it is", &model.Message{VoiceNote: true}, "Voice note"},
+		{"text sent with a voice note wins", &model.Message{Body: "listen", VoiceNote: true}, "listen"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

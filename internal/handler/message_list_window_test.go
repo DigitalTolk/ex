@@ -11,7 +11,7 @@ import (
 func TestWriteMessageWindow_EmptyAndPopulated(t *testing.T) {
 	// Nil messages coerce to an empty array with blank cursors.
 	rec := httptest.NewRecorder()
-	writeMessageWindow(rec, nil, false, false)
+	writeMessageWindow(rec, nil, nil, false, false)
 	var empty struct {
 		Items    []json.RawMessage `json:"items"`
 		OldestID string            `json:"oldestID"`
@@ -30,7 +30,7 @@ func TestWriteMessageWindow_EmptyAndPopulated(t *testing.T) {
 	// Populated window reports newest-first cursors.
 	rec = httptest.NewRecorder()
 	msgs := []*model.Message{{ID: "m-newest"}, {ID: "m-mid"}, {ID: "m-oldest"}}
-	writeMessageWindow(rec, msgs, true, false)
+	writeMessageWindow(rec, msgs, nil, true, false)
 	var got struct {
 		OldestID     string `json:"oldestID"`
 		NewestID     string `json:"newestID"`

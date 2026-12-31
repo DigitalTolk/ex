@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
+import { CHAT_CACHE_MS } from '@/lib/query-client';
 import type { Conversation } from '@/types';
 
 // conversationQuery is the one definition of "load a conversation": the DM
@@ -11,5 +12,6 @@ export function conversationQuery(conversationId: string | undefined) {
     // Coerce a 204/empty body to null — a queryFn must never resolve undefined.
     queryFn: async () => (await apiFetch<Conversation>(`/api/v1/conversations/${conversationId}`)) ?? null,
     enabled: !!conversationId,
+    gcTime: CHAT_CACHE_MS,
   };
 }

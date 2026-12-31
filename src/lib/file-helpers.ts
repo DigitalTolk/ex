@@ -144,6 +144,13 @@ export function isPdfAttachment(contentType: string, filename = ''): boolean {
   return contentType.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(filename);
 }
 
+// Sound the app plays itself (AudioPlayer). The extension covers uploads that
+// arrived as `application/octet-stream`; one the browser can't play falls back
+// to an ordinary file.
+export function isAudioAttachment(contentType: string, filename = ''): boolean {
+  return /^audio\//i.test(contentType) || /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i.test(filename);
+}
+
 // MP4s and .mov movies play in-app. As with PDFs, the extension covers uploads that arrived
 // as `application/octet-stream`; the server checks that a file claiming to be
 // one, either way, really is.

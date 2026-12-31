@@ -71,6 +71,8 @@ async function openComposer(scheduled: ScheduledMessage[] = []) {
 
 const box = (el: Element) => el.getBoundingClientRect();
 const middle = (el: Element) => (box(el).left + box(el).right) / 2;
+// Send, or the microphone in its place while nothing is written.
+const SEND_PLACE = 'Record a voice note';
 const WIDTHS = [430, 393, 390, 375, 360, 320];
 
 describe('phone composer', () => {
@@ -80,7 +82,7 @@ describe('phone composer', () => {
     const screen = await openComposer([queued('s1')]);
     await expect.element(screen.getByLabelText('GIF')).toBeVisible();
     const row = screen.getByRole('toolbar', { name: 'Formatting' }).element();
-    const send = screen.getByLabelText('Send message').element();
+    const send = screen.getByLabelText(SEND_PLACE).element();
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     expect(box(send).right).toBeLessThanOrEqual(box(row).right);
 
@@ -131,7 +133,7 @@ describe('phone composer', () => {
     const link = screen.getByRole('link', { name: `2 scheduled · ${formatScheduleTime(new Date(first.sendAt), new Date())}` });
     await expect.element(link).toHaveAttribute('href', '/drafts?tab=scheduled');
     const close = screen.getByRole('button', { name: 'Hide scheduled messages' }).element();
-    expect(Math.abs(middle(close) - middle(screen.getByLabelText('Send message').element()))).toBeLessThanOrEqual(1);
+    expect(Math.abs(middle(close) - middle(screen.getByLabelText(SEND_PLACE).element()))).toBeLessThanOrEqual(1);
     expect(Math.abs(middle(link.element().querySelector('svg')!) - middle(screen.getByLabelText('Bold').element()))).toBeLessThanOrEqual(2.5);
     expect(Math.abs(middle(link.element().lastElementChild!) - middle(strip.element()))).toBeLessThanOrEqual(1);
     // The capsule is as far from the box's edge at the top as Send at its side.

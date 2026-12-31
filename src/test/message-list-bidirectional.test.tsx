@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MessageList } from '@/components/chat/MessageList';
@@ -29,6 +29,9 @@ function renderWithProps(props: Partial<React.ComponentProps<typeof MessageList>
   );
 }
 
+// The rows are briefly drawn twice (MessageList's FirstPaint): look in the list.
+const inList = () => within(document.querySelector<HTMLElement>('[data-virtuoso-scroller]')!);
+
 describe('MessageList bidirectional pagination', () => {
   it('renders the load-newer sentinel when hasPreviousPage is true', () => {
     renderWithProps({
@@ -36,7 +39,7 @@ describe('MessageList bidirectional pagination', () => {
       isFetchingPreviousPage: false,
       fetchPreviousPage: vi.fn(),
     });
-    expect(screen.getByTestId('message-list-load-newer')).toBeInTheDocument();
+    expect(inList().getByTestId('message-list-load-newer')).toBeInTheDocument();
   });
 
   it('shows the loading label while fetching the previous (newer) page', () => {
@@ -45,7 +48,7 @@ describe('MessageList bidirectional pagination', () => {
       isFetchingPreviousPage: true,
       fetchPreviousPage: vi.fn(),
     });
-    expect(screen.getByTestId('message-list-load-newer')).toHaveTextContent(/loading newer/i);
+    expect(inList().getByTestId('message-list-load-newer')).toHaveTextContent(/loading newer/i);
   });
 
   it('omits the sentinel when there are no newer messages to fetch', () => {

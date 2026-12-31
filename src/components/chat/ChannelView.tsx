@@ -162,6 +162,10 @@ export function ChannelView() {
   // the composer mounted as "loading" and was torn down and rebuilt (editor
   // and all) the moment the channel arrived — on every channel open.
   const channelID = channel?.id ?? knownChannel?.channelID;
+  // A channel you're in shows its messages without waiting for its details.
+  // Not when they reach back to its first message: the channel's intro sits
+  // on top of that one, and would push everything down as it arrived.
+  const messagesStandAlone = !!knownChannel && hasNextPage;
   // After sending a message that @mentions people not in the channel, offer to
   // invite them in one click (see NonMemberInvitePrompt).
   const { pendingInvites, pendingGroupInvites, channelIsPrivate, checkMentions, clearInvites } = useNonMemberInvite(channel?.id, user?.id);
@@ -278,7 +282,7 @@ export function ChannelView() {
   const currentUserRole = members?.find(m => m.userID === user?.id)?.role;
   // An archived channel is read-only: no editing or posting (members can still
   // add people, so they can read its history).
-  const archived = !!channel?.archived;
+  const archived = !!(channel ?? knownChannel)?.archived;
   const canEdit = canEditChannel(currentUserRole, user?.systemRole) && !archived;
   const canArchive = canArchiveChannel(currentUserRole, user?.systemRole);
   const canUnarchive = canUnarchiveChannel(currentUserRole, user?.systemRole);
@@ -448,14 +452,14 @@ export function ChannelView() {
             pages={data?.pages ?? []}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
-            isLoading={isLoading || channelLoading}
+            isLoading={isLoading || (channelLoading && !messagesStandAlone)}
             fetchNextPage={fetchNextPage}
             hasPreviousPage={hasPreviousPage}
             isFetchingPreviousPage={isFetchingPreviousPage}
             fetchPreviousPage={fetchPreviousPage}
             currentUserId={user?.id}
-            channelId={channel?.id}
-            channelSlug={channel?.slug}
+            channelId={channelID}
+            channelSlug={channel?.slug ?? slug}
             userMap={userMap}
             quickReactions={quickReactions}
             readOnly={archived}

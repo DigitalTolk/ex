@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MessageList } from '@/components/chat/MessageList';
@@ -55,10 +55,13 @@ function renderList(opts: { hasNextPage: boolean; intro?: React.ReactNode; isLoa
   );
 }
 
+// The rows are briefly drawn twice (MessageList's FirstPaint): look in the list.
+const inList = () => within(document.querySelector<HTMLElement>('[data-virtuoso-scroller]')!);
+
 describe('MessageList intro placement', () => {
   it('renders the intro when hasNextPage is false (we have reached the start)', () => {
     renderList({ hasNextPage: false, intro: <div data-testid="my-intro">INTRO</div> });
-    expect(screen.getByTestId('my-intro')).toBeInTheDocument();
+    expect(inList().getByTestId('my-intro')).toBeInTheDocument();
   });
 
   it('hides the intro while older messages are still pageable', () => {

@@ -258,14 +258,6 @@ func (a *App) buildChat(ctx context.Context) error {
 		if cfg.UserGroupEntraParentGroup != "" {
 			c.userGroups.SetSync(service.NewEntraGroupsSource(graph, cfg.UserGroupEntraParentGroup), in.users, in.cache, cfg.UserGroupSyncInterval, store.NewID)
 		}
-		c.commands.Register(service.NewTeamsMeetingCommand(service.TeamsMeetingDeps{
-			Meetings:      graph,
-			Sender:        c.messages,
-			Users:         c.users,
-			Memberships:   members,
-			Conversations: in.conversations,
-			Channels:      in.channels,
-		}))
 		slog.Info("Microsoft 365 integration enabled", "tenant", cfg.MSTenantID)
 	}
 
@@ -306,6 +298,18 @@ func (a *App) buildChat(ctx context.Context) error {
 	// Due reminders are the reminder bot's posts: a reply tagging the people
 	// added, or a DM to the owner linking the message.
 	c.reminders.SetBot(c.messages, c.users, c.conversations, cfg.BaseURL)
+	if graph != nil {
+		// Registered here: a scheduled meeting sets reminders.
+		c.commands.Register(service.NewTeamsMeetingCommand(service.TeamsMeetingDeps{
+			Meetings:      graph,
+			Sender:        c.messages,
+			Users:         c.users,
+			Memberships:   members,
+			Conversations: in.conversations,
+			Channels:      in.channels,
+			Reminders:     c.reminders,
+		}))
+	}
 	// Scheduled messages: composed now, posted at their time through the
 	// normal send path (notifications included).
 	c.scheduled = service.NewScheduledMessageService(store.NewScheduledMessageStore(in.db), c.messages, c.attachments, in.pubsub)

@@ -9,6 +9,8 @@ import type { Message } from '@/types';
 export interface CommandInfo {
   name: string;
   description: string;
+  // The dialog to open before running it, collecting its choices.
+  form?: string;
 }
 
 export function useCommands(enabled = true) {
@@ -29,15 +31,21 @@ export interface RunCommandInput {
   command: string;
   parentType: 'channel' | 'conversation';
   parentID: string;
+  // A form's choices (see CommandOptions on the server).
+  title?: string;
+  startAt?: string;
+  remindBefore?: number[];
+  userIDs?: string[];
+  excludedUserIDs?: string[];
 }
 
 // Executes a slash command in a chat. The command's result arrives as a
 // normal message over the WebSocket (message.new), so success needs no cache
-// work here.
+// work here. A notice says what a command that did its job couldn't do.
 export function useRunCommand() {
   return useMutation({
     mutationFn: (input: RunCommandInput) =>
-      apiFetch<{ message: Message }>('/api/v1/commands/run', {
+      apiFetch<{ message: Message; notice?: string }>('/api/v1/commands/run', {
         method: 'POST',
         body: JSON.stringify(input),
       }),

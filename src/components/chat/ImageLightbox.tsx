@@ -3,11 +3,14 @@ import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, SquarePen, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getInitials, formatLongDateTime, formatBytes } from '@/lib/format';
-import { iconForAttachment, isPdfAttachment, isShownAsImage, isVideoAttachment } from '@/lib/file-helpers';
+import { iconForAttachment, isAudioAttachment, isPdfAttachment, isShownAsImage, isVideoAttachment } from '@/lib/file-helpers';
+import { AudioPlayer } from './AudioPlayer';
+import { stopAudio, useCanPlayAudio } from '@/stores/audio-player';
 import { VideoPreview } from './VideoPreview';
 import { FileTypeIcon } from './FileTypeIcon';
 import { SharePointPreview } from './SharePointPreview';
 import type { SharePointParent } from '@/hooks/useSharePoint';
+import type { VoiceNote } from '@/types';
 import { externalHref } from '@/lib/url-safety';
 import { useTransientOverlayCleanup } from '@/hooks/useTransientOverlayCleanup';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -41,6 +44,9 @@ export interface LightboxImage {
   filename: string;
   contentType: string;
   size: number;
+  // An attachment's ID, so its sound plays on from the message it is in.
+  id?: string;
+  voice?: VoiceNote;
   // A SharePoint file a posted link shared: it shows as it is in its own
   // viewer, opens for editing in Office for the web (editURL), and
   // downloads from SharePoint (downloadURL).
@@ -62,6 +68,16 @@ interface ImageLightboxProps {
   postedAt: string;
 }
 
+function LightboxAudio({ id, item }: { id: string; item: LightboxImage }) {
+  // Closed, or on to the next file: nothing would be left to stop it with.
+  useEffect(() => () => stopAudio(id), [id]);
+  return (
+    <div className="h-12 w-72 max-w-full" data-testid="image-lightbox-audio">
+      <AudioPlayer id={id} url={item.url} filename={item.filename} size={item.size} voice={item.voice} />
+    </div>
+  );
+}
+
 export function ImageLightbox({
   open,
   onClose,
@@ -79,6 +95,7 @@ export function ImageLightbox({
   useMobileBackClose(open, onClose);
   const safeIndex = total === 0 ? 0 : ((index % total) + total) % total;
   const current = images[safeIndex];
+  const canPlayAudio = useCanPlayAudio(current?.url);
   // A SharePoint file shows in its own viewer, whatever its type.
   const sharePoint = current?.sharePoint;
   const isImage = !!current && !sharePoint && isShownAsImage(current.contentType, current.thumbnailURL);
@@ -210,6 +227,7 @@ export function ImageLightbox({
   if (!open || typeof document === 'undefined' || !current) return null;
 
   const iconType = iconForAttachment(current.contentType, current.filename);
+  const isAudio = canPlayAudio && !!current.id && !sharePoint && (!!current.voice || isAudioAttachment(current.contentType, current.filename));
   const isVideo = !isImage && !isPdf && !sharePoint && isVideoAttachment(current.contentType, current.filename);
   // A SharePoint file downloads from SharePoint, in a new tab (the browser
   // there holds the Microsoft sign-in).
@@ -390,7 +408,7 @@ export function ImageLightbox({
   }
 
   // The download card for attachments that have no in-app preview (and for
-  // a PDF that fails to load).
+  // a PDF that fails to load). Sound plays right on it.
   const fileCard = (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -415,6 +433,7 @@ export function ImageLightbox({
         <p className="break-all text-sm font-semibold">{current.filename}</p>
         <p className="mt-1 text-xs text-muted-foreground">{formatBytes(current.size)}</p>
       </div>
+      {isAudio && <LightboxAudio key={current.id} id={current.id!} item={current} />}
       <a
         {...downloadLink}
         onClick={(e) => e.stopPropagation()}

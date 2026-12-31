@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import type { DraftAttachment } from '@/components/chat/AttachmentChip';
+import { draftAttachmentsOf } from '@/lib/draft-attachments';
 import { ApiError, apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import { wsLiveQueryOptions } from '@/lib/query-client';
+import { draftsQuery } from '@/lib/chat-queries';
+import { condemnedDraftGens } from '@/lib/draft-generations';
 import type { MessageDraft } from '@/types';
 import { useAttachmentsBatch } from './useAttachments';
 
@@ -46,7 +48,6 @@ export interface SaveDraftInput {
 // ---------------------------------------------------------------------------
 
 const draftBasisGens = new Map<string, string>();
-const condemnedDraftGens = new Set<string>();
 const draftMutationVersions = new Map<string, number>();
 const LOCAL_DRAFT_EVENT_IGNORE_MS = 1500;
 let ignoreDraftEventsUntil = 0;
@@ -175,19 +176,7 @@ function draftConflictCurrent(error: unknown): MessageDraft | null | undefined {
 }
 
 export function useDrafts(options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: queryKeys.drafts(),
-    queryFn: async () => {
-      const res = await apiFetch<MessageDraft[]>('/api/v1/drafts');
-      // Drop rows whose generation a send has condemned: the send's
-      // server-side fold is async, so a refetch racing it can briefly return
-      // the just-sent draft. Keyed by GENERATION — a new draft in the same
-      // scope carries a fresh gen and is never filtered.
-      return Array.isArray(res) ? res.filter((draft) => !condemnedDraftGens.has(draft.gen)) : [];
-    },
-    enabled: options?.enabled ?? true,
-    ...wsLiveQueryOptions,
-  });
+  return useQuery({ ...draftsQuery(), enabled: options?.enabled ?? true });
 }
 
 export function useDraftForScope(scope: DraftScope) {
@@ -319,23 +308,5 @@ export function useDeleteDraft() {
 export function useDraftAttachmentChips(attachmentIDs: string[] | undefined): DraftAttachment[] {
   const ids = useMemo(() => attachmentIDs ?? [], [attachmentIDs]);
   const { map } = useAttachmentsBatch(ids);
-  return useMemo(
-    () =>
-      ids
-        .map((id): DraftAttachment | null => {
-          const att = map.get(id);
-          if (!att) return null;
-          return {
-            id: att.id,
-            filename: att.filename,
-            contentType: att.contentType,
-            size: att.size,
-            url: att.url,
-            squareThumbnailURL: att.squareThumbnailURL,
-            progress: 1,
-          };
-        })
-        .filter((att): att is DraftAttachment => att !== null),
-    [ids, map],
-  );
+  return useMemo(() => draftAttachmentsOf(ids, map), [ids, map]);
 }

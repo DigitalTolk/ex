@@ -30,10 +30,12 @@ type Attachment struct {
 	// from shifting as the image decodes. Zero for non-image
 	// attachments and for image attachments uploaded before this
 	// field existed (lazy-backfilled on next read).
-	Width     int       `json:"width,omitempty" dynamodbav:"width,omitempty"`
-	Height    int       `json:"height,omitempty" dynamodbav:"height,omitempty"`
-	CreatedBy string    `json:"createdBy" dynamodbav:"createdBy"`
-	CreatedAt time.Time `json:"createdAt" dynamodbav:"createdAt"`
+	Width  int `json:"width,omitempty" dynamodbav:"width,omitempty"`
+	Height int `json:"height,omitempty" dynamodbav:"height,omitempty"`
+	// Voice is set on a voice note, recorded in the message box.
+	Voice     *VoiceNote `json:"voice,omitempty" dynamodbav:"voice,omitempty"`
+	CreatedBy string     `json:"createdBy" dynamodbav:"createdBy"`
+	CreatedAt time.Time  `json:"createdAt" dynamodbav:"createdAt"`
 	// MessageIDs is the set of message IDs currently referencing this
 	// attachment. Maintained as a Dynamo string set; never serialized to JSON.
 	MessageIDs []string `json:"-" dynamodbav:"messageIDs,omitempty,stringset"`
@@ -49,6 +51,14 @@ type Attachment struct {
 	// user, which is shared, so the run binding is what keeps one invoker's
 	// output out of another invoker's thread.
 	RunID string `json:"-" dynamodbav:"runID,omitempty"`
+}
+
+// VoiceNote is what a voice note shows before any of its audio is loaded,
+// measured by the recording client.
+type VoiceNote struct {
+	DurationMs int `json:"durationMs" dynamodbav:"durationMs"`
+	// Waveform is the loudness over the note, evenly spaced, 0 to 100.
+	Waveform []int `json:"waveform" dynamodbav:"waveform"`
 }
 
 // IsImage returns true when the content type starts with "image/".

@@ -74,6 +74,11 @@ func NewRouter(d *Deps) http.Handler {
 	if versionH != nil {
 		mux.HandleFunc("GET /api/v1/version", versionH.Get)
 	}
+	if d.ChatPreload != nil {
+		// Up to chatPreloadMax chats a request, one per chat pointed at.
+		preloadLimit := middleware.RateLimitPerUser(d.RateLimiter, middleware.PerMinute("chat-preload", 120, 120))
+		mux.Handle("GET /api/v1/chats/preload", middleware.WrapFunc(d.ChatPreload.Get, authMW, preloadLimit))
+	}
 	if unfurlH != nil {
 		mux.Handle("GET /api/v1/unfurl", middleware.WrapFunc(unfurlH.Get, authMW))
 	}

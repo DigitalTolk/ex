@@ -1,25 +1,16 @@
 import { useQuery, useMutation, useQueryClient, type MutateOptions } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
-import { wsLiveQueryOptions } from '@/lib/query-client';
+import { channelBySlugQuery, channelMembersQuery, userChannelsQuery } from '@/lib/chat-queries';
 import { showToast } from '@/lib/toast';
 import type { ChannelRoleStr } from '@/lib/roles';
-import type { UserChannel, Channel, ChannelMembership, ChannelNotificationOverride } from '@/types';
+import type { UserChannel, Channel, ChannelNotificationOverride } from '@/types';
 
 // select narrows what the caller subscribes to: with structural sharing, a
 // selected shape that didn't change (e.g. names and slugs on an unread bump)
 // doesn't re-render the caller.
 export function useUserChannels<T = UserChannel[]>(options?: { enabled?: boolean; select?: (rows: UserChannel[]) => T }) {
-  return useQuery({
-    queryKey: queryKeys.userChannels(),
-    queryFn: async () => {
-      const res = await apiFetch<UserChannel[]>('/api/v1/channels');
-      return Array.isArray(res) ? res : [];
-    },
-    ...wsLiveQueryOptions,
-    enabled: options?.enabled ?? true,
-    select: options?.select,
-  });
+  return useQuery({ ...userChannelsQuery(), enabled: options?.enabled ?? true, select: options?.select });
 }
 
 export function useChannel(channelId: string | undefined) {
@@ -33,26 +24,11 @@ export function useChannel(channelId: string | undefined) {
 }
 
 export function useChannelBySlug(slug: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.channelBySlug(slug),
-    queryFn: async () => (await apiFetch<Channel>(`/api/v1/channels/${slug}`)) ?? null,
-    enabled: !!slug,
-  });
+  return useQuery({ ...channelBySlugQuery(slug), enabled: !!slug });
 }
 
 export function useChannelMembers(channelId: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.channelMembers(channelId),
-    queryFn: async () => {
-      const res = await apiFetch<ChannelMembership[]>(
-        `/api/v1/channels/${channelId}/members`,
-      );
-      return Array.isArray(res) ? res : [];
-    },
-    // members.changed invalidates it (ChatPage).
-    ...wsLiveQueryOptions,
-    enabled: !!channelId,
-  });
+  return useQuery({ ...channelMembersQuery(channelId), enabled: !!channelId });
 }
 
 // useBrowseChannels lists public channels for the directory. When `q`

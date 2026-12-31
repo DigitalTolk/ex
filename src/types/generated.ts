@@ -1102,8 +1102,23 @@ export interface Attachment {
    */
   width?: number /* int */;
   height?: number /* int */;
+  /**
+   * Voice is set on a voice note, recorded in the message box.
+   */
+  voice?: VoiceNote;
   createdBy: string;
   createdAt: string /* RFC3339 */;
+}
+/**
+ * VoiceNote is what a voice note shows before any of its audio is loaded,
+ * measured by the recording client.
+ */
+export interface VoiceNote {
+  durationMs: number /* int */;
+  /**
+   * Waveform is the loudness over the note, evenly spaced, 0 to 100.
+   */
+  waveform: number /* int */[];
 }
 
 //////////
@@ -2955,6 +2970,12 @@ export interface Message {
    */
   agentWatchers?: { [key: string]: string};
   /**
+   * Meeting is the video meeting a /mstmeetings message started: clients
+   * draw a card with its join button. Body stays the text fallback for
+   * notifications and clients that can't draw it. Set by the command only.
+   */
+  meeting?: Meeting;
+  /**
    * ClientNonce echoes the sender's client-generated tag (X-Client-Nonce) on
    * the send response and the message.new broadcast, so the sender's client
    * can swap its optimistic "sending" row for the real message whichever
@@ -2984,6 +3005,26 @@ export interface Message {
    * leaked URL could do — never reaches the app.
    */
   appButtons?: boolean;
+}
+/**
+ * Meeting is a video meeting started from a chat.
+ */
+export interface Meeting {
+  joinURL: string;
+  title?: string;
+  /**
+   * StartAt is when a scheduled meeting starts; nil started with its message.
+   */
+  startAt?: string /* RFC3339 */;
+  /**
+   * Invited is how many people were put on its guest list, besides the one
+   * who started it.
+   */
+  invited?: number /* int */;
+  /**
+   * InvitedIDs are the people picked for it; empty when it is for the chat.
+   */
+  invitedIDs?: string[];
 }
 export interface MessageAttachment {
   fallback?: string;

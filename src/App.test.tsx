@@ -37,16 +37,17 @@ describe('App', () => {
     }, { timeout: 10000 });
   });
 
-  it('dismisses the index.html boot splash on first commit', async () => {
-    // index.html paints this splash before the bundle executes; React must
-    // remove it as soon as the app renders so the in-app loading states
-    // (AuthLoadingScreen) own the screen from there on.
+  it('keeps the loading screen of index.html until the app has something to show', async () => {
+    // One loading screen and then the app, not one of React's in between.
     const splash = document.createElement('div');
     splash.id = 'boot-splash';
     document.body.appendChild(splash);
 
     render(<App />);
+    expect(screen.getByTestId('app-auth-loading')).toBeInTheDocument();
+    expect(document.getElementById('boot-splash')).not.toBeNull();
 
+    await screen.findByText('Welcome back');
     await waitFor(() => {
       expect(document.getElementById('boot-splash')).toBeNull();
     });

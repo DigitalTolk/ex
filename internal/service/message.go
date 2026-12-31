@@ -575,9 +575,9 @@ func (s *MessageService) attachRendered(ctx context.Context, msgs ...*model.Mess
 
 // stampThumbSizes gives every message with exactly one attachment that
 // shows as a large thumbnail (an image or a video with a thumbnail, and its
-// size known) that size, with one batched read for the whole batch. Best
-// effort: a failed read leaves the sizes off, and the client falls back to
-// its plain placeholder.
+// size known) that size, and marks a lone voice note, with one batched read
+// for the whole batch. Best effort: a failed read leaves them off, and the
+// client falls back to its plain placeholder.
 func (s *MessageService) stampThumbSizes(ctx context.Context, msgs []*model.Message) {
 	if s.attachments == nil {
 		return
@@ -599,9 +599,11 @@ func (s *MessageService) stampThumbSizes(ctx context.Context, msgs []*model.Mess
 		if m == nil || m.Deleted || len(m.AttachmentIDs) != 1 {
 			continue
 		}
-		if a := atts[m.AttachmentIDs[0]]; showsAsThumbnail(a) {
+		a := atts[m.AttachmentIDs[0]]
+		if showsAsThumbnail(a) {
 			m.ThumbSize = &model.ThumbSize{Width: a.Width, Height: a.Height}
 		}
+		m.VoiceNote = a != nil && a.Voice != nil
 	}
 }
 
@@ -814,7 +816,7 @@ func (s *MessageService) deleteFromIndex(ctx context.Context, id string) {
 // that composer (the thread composer for a reply) is cleared, unconditionally
 // and off the request path — sending is the authoritative event for the scope.
 func (s *MessageService) Send(ctx context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error) {
-	msg, err := s.send(ctx, userID, userID, parentID, parentType, body, parentMessageID, false, attachmentIDs...)
+	msg, err := s.send(ctx, userID, userID, parentID, parentType, body, parentMessageID, nil, attachmentIDs...)
 	if err != nil {
 		return nil, err
 	}
@@ -827,7 +829,7 @@ func (s *MessageService) Send(ctx context.Context, userID, parentID, parentType,
 // emptied when the message was scheduled, and whatever the author has drafted
 // there since is theirs to keep.
 func (s *MessageService) SendScheduled(ctx context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error) {
-	return s.send(ctx, userID, userID, parentID, parentType, body, parentMessageID, false, attachmentIDs...)
+	return s.send(ctx, userID, userID, parentID, parentType, body, parentMessageID, nil, attachmentIDs...)
 }
 
 // SendAsAgent posts a message authored by an agent instance while checking
@@ -841,27 +843,33 @@ func (s *MessageService) SendAsAgent(ctx context.Context, agentID, invokerID, pa
 // SendAsAgentRun is SendAsAgent carrying the producing run's ID, so the
 // message links back to its run drawer ("Show activity").
 func (s *MessageService) SendAsAgentRun(ctx context.Context, agentID, invokerID, parentID, parentType, body, parentMessageID, runID string, attachmentIDs ...string) (*model.Message, error) {
-	return s.sendRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, false, runID, attachmentIDs...)
+	return s.sendRun(ctx, agentID, invokerID, parentID, parentType, body, parentMessageID, nil, runID, attachmentIDs...)
 }
 
-// SendNoIndex is Send for machine-posted ephemera (e.g. the /mstmeetings join
-// link): the message behaves normally everywhere except the search index,
-// which never sees it — live indexing and the admin reindex both honor the
-// persisted NoIndex flag.
-func (s *MessageService) SendNoIndex(ctx context.Context, userID, parentID, parentType, body, parentMessageID string, attachmentIDs ...string) (*model.Message, error) {
-	return s.send(ctx, userID, userID, parentID, parentType, body, parentMessageID, true, attachmentIDs...)
+// SendMeeting posts the message that starts a video meeting (/mstmeetings):
+// clients draw its card, body is the fallback. The message behaves normally
+// everywhere except the search index, which never sees it (NoIndex): a stale
+// join link in the results is noise. Its notifications skip notifyExcept.
+func (s *MessageService) SendMeeting(ctx context.Context, userID, parentID, parentType, body string, meeting *model.Meeting, notifyExcept []string) (*model.Message, error) {
+	return s.send(ctx, userID, userID, parentID, parentType, body, "", &meetingPost{meeting: meeting, notifyExcept: notifyExcept})
+}
+
+// meetingPost is what SendMeeting adds to an ordinary message.
+type meetingPost struct {
+	meeting      *model.Meeting
+	notifyExcept []string
 }
 
 // send persists and fans out one message. authorID is who the message is
 // FROM; accessorID is whose membership authorizes the write. They differ
 // only on the agent path (SendAsAgent) — everywhere else both are the
 // sending user.
-func (s *MessageService) send(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, noIndex bool, attachmentIDs ...string) (*model.Message, error) {
-	return s.sendRun(ctx, authorID, accessorID, parentID, parentType, body, parentMessageID, noIndex, "", attachmentIDs...)
+func (s *MessageService) send(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, meeting *meetingPost, attachmentIDs ...string) (*model.Message, error) {
+	return s.sendRun(ctx, authorID, accessorID, parentID, parentType, body, parentMessageID, meeting, "", attachmentIDs...)
 }
 
 // sendRun is send plus the producing agent run's ID (agent path only).
-func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, noIndex bool, runID string, attachmentIDs ...string) (*model.Message, error) {
+func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, parentID, parentType, body, parentMessageID string, meeting *meetingPost, runID string, attachmentIDs ...string) (*model.Message, error) {
 	userID := authorID
 	// For conversations the access check already loads the conversation row —
 	// keep it so the activity block below doesn't re-read the same entity.
@@ -924,9 +932,11 @@ func (s *MessageService) sendRun(ctx context.Context, authorID, accessorID, pare
 		Body:            body,
 		ParentMessageID: parentMessageID,
 		AttachmentIDs:   attachmentIDs,
-		NoIndex:         noIndex,
 		ClientNonce:     clientNonce(ctx),
 		CreatedAt:       now,
+	}
+	if meeting != nil {
+		msg.Meeting, msg.NotifyExcept, msg.NoIndex = meeting.meeting, meeting.notifyExcept, true
 	}
 	// Agent path (SendAsAgent): record whose invocation this post serves.
 	// Agents are shared — "gg" alone is ambiguous; "bob's gg" is not.

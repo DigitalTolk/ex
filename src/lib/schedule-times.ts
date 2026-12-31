@@ -27,6 +27,13 @@ export function scheduleTimeFor(key: SchedulePreset['key'], now: Date): Date {
   return computeReminderTime(key, now);
 }
 
+// nextHalfHour is the next :00 or :30, at least 15 minutes off: where a new
+// meeting's time starts out.
+export function nextHalfHour(now: Date): Date {
+  const half = 30 * 60_000;
+  return new Date(Math.ceil((now.getTime() + half / 2) / half) * half);
+}
+
 // formatScheduleTime says when a scheduled message goes out, relative to now:
 // "Today at 3:30 PM", "Tomorrow at 9:00 AM", "Monday at 9:00 AM" within the
 // week, then "Oct 20 at 9:00 AM" (with the year when it isn't this year).

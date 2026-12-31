@@ -40,6 +40,8 @@ function lightboxItem(slide: LightboxSlide): LightboxImage {
     filename: a.filename,
     contentType: a.contentType,
     size: a.size,
+    id: a.id,
+    voice: a.voice,
   };
 }
 

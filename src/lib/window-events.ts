@@ -37,7 +37,10 @@ export function dispatchFocusComposer(detail: FocusComposerDetail): void {
 // installed ~50 window listeners that each filtered the same event
 // by id; one singleton listener + a Map<messageId, handler> trims
 // dispatch to one Map.get and unmount/mount churn to a Map write.
-const editHandlers = new Map<string, () => void>();
+// A message is briefly on screen twice while its list first paints, so an id
+// keeps every handler, the latest last: one copy leaving never takes the
+// other's with it.
+const editHandlers = new Map<string, (() => void)[]>();
 let editListenerInstalled = false;
 
 function ensureEditListener(): void {
@@ -46,7 +49,7 @@ function ensureEditListener(): void {
   window.addEventListener(WINDOW_EVENTS.EditMessage, (e: Event) => {
     const ce = e as CustomEvent<EditMessageDetail | undefined>;
     const id = ce.detail?.messageId;
-    if (id) editHandlers.get(id)?.();
+    if (id) editHandlers.get(id)?.at(-1)?.();
   });
 }
 
@@ -55,9 +58,11 @@ export function registerEditMessageHandler(
   handler: () => void,
 ): () => void {
   ensureEditListener();
-  editHandlers.set(messageId, handler);
+  editHandlers.set(messageId, [...(editHandlers.get(messageId) ?? []), handler]);
   return () => {
-    if (editHandlers.get(messageId) === handler) editHandlers.delete(messageId);
+    const left = (editHandlers.get(messageId) ?? []).filter((h) => h !== handler);
+    if (left.length > 0) editHandlers.set(messageId, left);
+    else editHandlers.delete(messageId);
   };
 }
 

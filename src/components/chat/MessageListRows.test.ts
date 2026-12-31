@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isGroupedWithPrevious } from './MessageListRows';
+import { buildMessageListRows, isGroupedWithPrevious, tailRows } from './MessageListRows';
 import type { Message } from '@/types';
 
 // jsdom twin of the browser-suite grouping tests: pins the webhook-identity
@@ -46,5 +46,27 @@ describe('buildMessageListRows — the "New messages" line', () => {
 
     const nextDay = buildMessageListRows([a, c], 'c');
     expect(nextDay.map((r) => r.kind)).toEqual(['day', 'message', 'day', 'unread', 'message']);
+  });
+});
+
+describe('tailRows', () => {
+  const rows = (over: Partial<Message> = {}) =>
+    buildMessageListRows(Array.from({ length: 60 }, (_, i) => at(`m-${i}`, `2026-05-01T10:${String(i).padStart(2, '0')}:00Z`, over)), 'm-59');
+  const count = (over: Partial<Message> = {}, height = 440) => tailRows(rows(over), height).filter((r) => r.kind === 'message').length;
+
+  it('takes the newest rows that are sure to fill the height, and no more than exist', () => {
+    // The message below the unread line starts a group (44), the rest are 24.
+    expect(count()).toBe(18);
+    expect(tailRows(rows(), 440).at(-1)?.key).toBe('m-59');
+    expect(count({}, 100_000)).toBe(60);
+    // Down to the day line, which is counted too.
+    expect(tailRows(rows(), 100_000)[0].kind).toBe('day');
+    expect(tailRows([], 440)).toEqual([]);
+  });
+
+  it('takes fewer when files or cards make rows taller, and counts notices as one line', () => {
+    expect(count({ attachmentIDs: ['a-1'] })).toBe(6);
+    expect(count({ messageAttachments: [{ title: 'One' }, { title: 'Two' }] })).toBe(4);
+    expect(count({ system: true })).toBe(19);
   });
 });

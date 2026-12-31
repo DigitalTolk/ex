@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
+import { pauseAudio } from '@/stores/audio-player';
 import { ArrowLeft } from 'lucide-react';
 import { requestOpenChannels, takeOpenChannelsRequest, useOpenChannelsRequest } from '@/lib/mobile-nav';
 import { isNativePlatform } from '@/lib/capacitor';
@@ -29,7 +30,6 @@ import { useAxisSwipe, type AxisSwipeRelease } from '@/hooks/useAxisSwipe';
 import { useSlide } from '@/hooks/useSlide';
 import { SWIPE_SURFACE_ATTR, shouldCommitSwipe, swipeStartsOn } from '@/lib/swipe';
 import { UpdateBanner } from '@/components/UpdateBanner';
-import { LoadingBar } from '@/components/layout/LoadingBar';
 import { NotificationPermissionBanner } from '@/components/NotificationPermissionBanner';
 import { PendingApprovalsBar } from '@/components/chat/PendingApprovalsBar';
 import { SCROLL_FADE_TOP, trackScrolledOffTop } from '@/lib/scroll-fade';
@@ -117,6 +117,7 @@ const SidebarBody = memo(function SidebarBody({ onClose }: { onClose: () => void
 // The persistent sidebar never closes.
 const keepOpen = () => undefined;
 
+const isChatPath = (path: string) => matchPath('/channel/:id', path) !== null || matchPath('/conversation/:id', path) !== null;
 
 export function AppLayout({ children }: AppLayoutProps) {
   const location = useLocation();
@@ -127,6 +128,11 @@ export function AppLayout({ children }: AppLayoutProps) {
   // Mobile: keep the native keyboard strip matching the focused surface.
   useKeyboardSurfaceColor();
   const [manualChannelsOpen, setManualChannelsOpen] = useState(false);
+  // Sound stops with the page (or the thread) its player was on: nothing else
+  // on screen could stop it.
+  const threadOpen = new URLSearchParams(location.search).get('thread');
+  useEffect(() => pauseAudio, [location.pathname]);
+  useEffect(() => (threadOpen ? pauseAudio : undefined), [threadOpen]);
   const mainRef = useRef<HTMLElement>(null);
   const appHeaderRef = useRef<HTMLDivElement>(null);
   // Going somewhere closes a manually opened drawer — a pick from the
@@ -146,8 +152,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     if (leavingHome) setLeavingHome(false);
   }
   const mobileChannelsOpen = isMobile && ((isHome && !leavingHome) || manualChannelsOpen);
-  const inConversation =
-    matchPath('/channel/:id', location.pathname) !== null || matchPath('/conversation/:id', location.pathname) !== null;
+  const inConversation = isChatPath(location.pathname);
 
   const openChannelsWithAnimation = useCallback(() => {
     setManualChannelsOpen(true);
@@ -187,6 +192,18 @@ export function AppLayout({ children }: AppLayoutProps) {
     releaseVelocityRef.current = 0;
     mainSlide.slideTo(mobileChannelsOpen ? window.innerWidth : 0, velocity);
   }, [isMobile, mobileChannelsOpen, mainSlide]);
+  // A row picked from over a conversation slides in the one it opens. Until
+  // that one renders, the last one is still here: hide it, or it is what
+  // slides in first. (The address has already changed; the route has not.)
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    const next = window.location.pathname;
+    if (!main || !leavingHome || next === location.pathname || !isChatPath(next)) return;
+    main.toggleAttribute('data-last-chat-hidden', true);
+    return () => {
+      main.toggleAttribute('data-last-chat-hidden', false);
+    };
+  }, [leavingHome, location.pathname]);
   // Rotating the phone moves where an open list leaves the conversation —
   // at once, ending any slide still on its way to the old width.
   useEffect(() => {
@@ -490,14 +507,13 @@ export function AppLayout({ children }: AppLayoutProps) {
                 even at rest, where it has no transform at all. */}
             <main
               ref={setMainNode}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background mobile:relative mobile:z-10 mobile:touch-pan-y mobile:will-change-transform"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background mobile:relative mobile:z-10 mobile:touch-pan-y mobile:will-change-transform mobile:data-last-chat-hidden:*:opacity-0"
               data-app-main="true"
               data-channel-dragging={mobileShellActive ? 'true' : 'false'}
               data-mobile-channels-open={mobileChannelsOpen ? 'true' : 'false'}
               {...(isMobile ? { [SWIPE_SURFACE_ATTR]: 'x' } : {})}
               {...revealListSwipe}
             >
-              <LoadingBar />
               {children}
             </main>
           </div>

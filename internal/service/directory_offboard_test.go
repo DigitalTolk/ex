@@ -12,26 +12,29 @@ import (
 	"github.com/DigitalTolk/ex/internal/model"
 )
 
-// --- SendNoIndex ------------------------------------------------------------
+// --- SendMeeting ------------------------------------------------------------
 
-func TestSendNoIndexFlagsMessageForSearchExclusion(t *testing.T) {
+func TestSendMeetingCarriesTheMeetingAndStaysOutOfSearch(t *testing.T) {
 	svc, _, memberships, _, _ := setupMessageService()
 	memberships.memberships["chan-1#u1"] = &model.ChannelMembership{ChannelID: "chan-1", UserID: "u1"}
 
-	msg, err := svc.SendNoIndex(context.Background(), "u1", "chan-1", ParentChannel, "join link", "")
+	msg, err := svc.SendMeeting(context.Background(), "u1", "chan-1", ParentChannel, "join link", &model.Meeting{JoinURL: "https://teams.example.com/1", Invited: 2}, []string{"u3"})
 	if err != nil {
-		t.Fatalf("SendNoIndex: %v", err)
+		t.Fatalf("SendMeeting: %v", err)
 	}
 	if !msg.NoIndex {
-		t.Error("SendNoIndex must persist NoIndex=true (search exclusion)")
+		t.Error("SendMeeting must persist NoIndex=true (search exclusion)")
+	}
+	if msg.Meeting == nil || msg.Meeting.Invited != 2 || len(msg.NotifyExcept) != 1 {
+		t.Errorf("meeting = %+v, notifications skip %v, want the ones sent", msg.Meeting, msg.NotifyExcept)
 	}
 
 	plain, err := svc.Send(context.Background(), "u1", "chan-1", ParentChannel, "hello", "")
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	if plain.NoIndex {
-		t.Error("Send must not flag messages NoIndex")
+	if plain.NoIndex || plain.Meeting != nil {
+		t.Error("Send must not flag messages NoIndex, nor give them a meeting")
 	}
 }
 

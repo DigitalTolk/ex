@@ -790,6 +790,25 @@ describe('ChatPage WebSocket handlers', () => {
     expect(presenceRefreshMock).toHaveBeenCalledWith(qc);
   });
 
+  // Messages posted between the open chat loading and the socket opening come
+  // in no event.
+  it('onFirstOpen asks once for what arrived since the open chat loaded', () => {
+    renderAt('/', (qc) =>
+      qc.setQueryData(['channelMessages', 'ch-1', null], {
+        pages: [{ items: [msg({ id: 'm-1' })], hasMoreOlder: false, hasMoreNewer: false, newestID: 'm-1' }],
+        pageParams: [{ kind: 'tail' }],
+      }),
+    );
+    (capturedOptions.onFirstOpen as () => void)();
+    expect(vi.mocked(apiFetch).mock.calls.map(([url]) => url)).toContain('/api/v1/channels/ch-1/messages?after=m-1&limit=50&files=1');
+  });
+
+  it('forgets the messages of a channel the user was removed from', () => {
+    const { qc } = renderAt('/', (c) => c.setQueryData(['channelMessages', 'ch-gone', null], { pages: [], pageParams: [] }));
+    (capturedOptions.onChannelRemoved as (d: unknown) => void)({ channelID: 'ch-gone' });
+    expect(qc.getQueryData(['channelMessages', 'ch-gone', null])).toBeUndefined();
+  });
+
   it('onMessageEdited / onMessageDeleted gracefully ignore missing parentID and invalidate when present', () => {
     renderAt('/');
     // None of these is a whole message: each is reported, none is handled.

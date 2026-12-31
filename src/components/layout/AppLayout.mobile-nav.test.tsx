@@ -188,6 +188,31 @@ describe('AppLayout on a phone', () => {
     expect(main()).toHaveAttribute('data-mobile-channels-open', 'true');
   });
 
+  // The conversation behind the list is still the last one until the picked
+  // one renders: it used to slide in first, for a few frames.
+  it.each([
+    ['another chat', '/channel/random', true],
+    ['another DM', '/conversation/c-1', true],
+    ['the chat already open', '/channel/general', false],
+    ['a page', '/threads', false],
+  ])('a pick of %s from over a conversation', (_, to, hidesLast) => {
+    const url = window.location.href;
+    try {
+      renderAt('/channel/general');
+      act(() => requestOpenChannels());
+      expect(main()).not.toHaveAttribute('data-last-chat-hidden');
+      // The address changes with the pick; the page it opens renders later.
+      window.history.replaceState(window.history.state, '', to);
+      fireEvent.click(within(list()).getByText('Close sidebar'));
+      expect(main()).toHaveAttribute('data-mobile-channels-open', 'false');
+      expect(main().hasAttribute('data-last-chat-hidden')).toBe(hidesLast);
+      fireEvent.click(screen.getByText('go /channel/random'));
+      expect(main()).not.toHaveAttribute('data-last-chat-hidden');
+    } finally {
+      window.history.replaceState(window.history.state, '', url);
+    }
+  });
+
   // A pick from the search sheet inside the conversation already open behind
   // the list (same path, new ?thread=/#msg-) used to land under the drawer.
   it('closes the list for a navigation that stays on the same page', () => {

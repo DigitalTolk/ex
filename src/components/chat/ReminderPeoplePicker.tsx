@@ -6,6 +6,7 @@ import { useOptionalAuth } from '@/context/AuthContext';
 import { useChannelMembers } from '@/hooks/useChannels';
 import { useConversation } from '@/hooks/useConversations';
 import { useUsersBatch } from '@/hooks/useUsersBatch';
+import { listNames } from '@/lib/list-names';
 import type { ReminderAudience } from '@/lib/reminder-audience';
 import type { User } from '@/types';
 
@@ -20,14 +21,14 @@ interface ReminderPeoplePickerProps {
   parentType: 'channel' | 'conversation';
   value: ReminderAudience;
   onChange: (audience: ReminderAudience) => void;
+  purpose?: keyof typeof COPY;
 }
 
-// "Bob", "Bob and Carol", "Bob, Carol and 3 others".
-function listNames(names: string[]): string {
-  if (names.length <= 2) return names.join(' and ');
-  if (names.length === 3) return `${names[0]}, ${names[1]} and ${names[2]}`;
-  return `${names[0]}, ${names[1]} and ${names.length - 2} others`;
-}
+// What the picker says for a reminder, and for a meeting's guests.
+const COPY = {
+  remind: { title: 'Who to remind', person: 'Remind', nobody: 'Just you', picked: (names: string) => `You, ${names}` },
+  invite: { title: 'Who to invite', person: 'Invite', nobody: 'Pick who to invite', picked: (names: string) => names },
+};
 
 // ReminderPeoplePicker says who a reminder is for: one line under the
 // dialog's title ("Just you", "Everyone except Bob") that opens a list of the
@@ -36,8 +37,10 @@ function listNames(names: string[]): string {
 // reminds you and whoever is ticked. No names to type — the search only
 // narrows a long list. It offers the chat's own people (a tag elsewhere would
 // point at a message they can't open), never bots or agents (a tag would set
-// an agent to work), and the list only loads while it is open.
-export function ReminderPeoplePicker({ parentID, parentType, value, onChange }: ReminderPeoplePickerProps) {
+// an agent to work), and the list only loads while it is open. A meeting's
+// guests are picked the same way (purpose "invite").
+export function ReminderPeoplePicker({ parentID, parentType, value, onChange, purpose = 'remind' }: ReminderPeoplePickerProps) {
+  const copy = COPY[purpose];
   const me = useOptionalAuth()?.user;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -87,8 +90,8 @@ export function ReminderPeoplePicker({ parentID, parentType, value, onChange }: 
       ? `Everyone except ${listNames(names)}`
       : `Everyone here${headcount ? ` · ${headcount} people` : ''}`
     : picked.length
-      ? `You, ${listNames(names)}`
-      : 'Just you';
+      ? copy.picked(listNames(names))
+      : copy.nobody;
 
   return (
     <Popover.Root
@@ -101,7 +104,7 @@ export function ReminderPeoplePicker({ parentID, parentType, value, onChange }: 
       <Popover.Trigger
         nativeButton
         data-testid="reminder-who"
-        aria-label={`Who to remind: ${summary}`}
+        aria-label={`${copy.title}: ${summary}`}
         className="flex w-full items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-left text-sm transition-colors hover:bg-muted mobile:h-11"
       >
         <Users className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -114,7 +117,7 @@ export function ReminderPeoplePicker({ parentID, parentType, value, onChange }: 
         <Popover.Positioner side="bottom" align="start" sideOffset={4} className="isolate z-50">
           <Popover.Popup
             data-testid="reminder-people"
-            aria-label="Who to remind"
+            aria-label={copy.title}
             className="flex w-(--anchor-width) max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
           >
             <div className="border-b border-border p-2">
@@ -161,7 +164,7 @@ export function ReminderPeoplePicker({ parentID, parentType, value, onChange }: 
                         checked={on}
                         disabled={locked}
                         onChange={() => toggle(id)}
-                        aria-label={`Remind ${nameOf(id)}`}
+                        aria-label={`${copy.person} ${nameOf(id)}`}
                         className="h-4 w-4 accent-foreground"
                       />
                       <UserAvatar displayName={nameOf(id)} avatarURL={byID.get(id)?.avatarURL} className="h-6 w-6" maxInitials={1} />

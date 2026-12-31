@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver, type InfiniteData } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import {
   appendMessageToCache,
@@ -8,9 +8,13 @@ import {
   newClientNonce,
   pendingMessageID,
   placeSentMessage,
+  resyncMessageCache,
   setPendingState,
+  updateMessageInCache,
+  useDeleteMessage,
   usePendingMessageActions,
   useSendMessage,
+  useToggleReaction,
   type MessageWindow,
 } from './useMessages';
 import { queryKeys } from '@/lib/query-keys';
@@ -18,6 +22,8 @@ import type { Message } from '@/types';
 
 vi.mock('@/lib/api', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '@/lib/api';
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...(await importOriginal<object>()), showToast: vi.fn() }));
+import { showToast } from '@/lib/toast';
 
 // Optimistic send: a pending row shows at once and is swapped for the real
 // message whichever of the send response / the message.new broadcast lands
@@ -48,6 +54,7 @@ function wrapperFor(qc: QueryClient) {
 
 beforeEach(() => {
   vi.mocked(apiFetch).mockReset();
+  vi.mocked(showToast).mockReset();
 });
 
 describe('optimistic send cache rules', () => {
@@ -82,6 +89,31 @@ describe('optimistic send cache rules', () => {
     appendMessageToCache(qc, 'ch-1', msg('01D'));
     appendMessageToCache(qc, 'ch-1', msg('01D', { clientNonce: 'n3' }));
     expect(tail(qc).items.map((m) => m.id)).toEqual(['01D', '01B', '01A']);
+  });
+
+  it('messages arriving in another order than they were posted show in the order they were posted', () => {
+    const qc = new QueryClient();
+    seed(qc);
+    const own = (n: string) => msg(pendingMessageID(n), { clientNonce: n, pendingState: 'sending' });
+    const ids = () => tail(qc).items.map((m) => m.id);
+    appendMessageToCache(qc, 'ch-1', msg('01D'));
+    appendMessageToCache(qc, 'ch-1', msg('01B'));
+    expect(ids()).toEqual(['01D', '01B', '01A']);
+    // Two of one's own, unsent: the first to be confirmed keeps its place.
+    appendMessageToCache(qc, 'ch-1', own('n1'));
+    appendMessageToCache(qc, 'ch-1', own('n2'));
+    appendMessageToCache(qc, 'ch-1', msg('01F', { clientNonce: 'n1' }));
+    expect(ids()).toEqual(['pending-n2', '01F', '01D', '01B', '01A']);
+    // Someone else's lands above the second, which the server put after it.
+    appendMessageToCache(qc, 'ch-1', msg('01G'));
+    expect(ids()).toEqual(['01G', 'pending-n2', '01F', '01D', '01B', '01A']);
+    appendMessageToCache(qc, 'ch-1', msg('01H', { clientNonce: 'n2' }));
+    appendMessageToCache(qc, 'ch-1', msg('01E'));
+    expect(ids()).toEqual(['01H', '01G', '01F', '01E', '01D', '01B', '01A']);
+    expect(tail(qc).newestID).toBe('01H');
+
+    for (const id of ['01D', '01B', '01C']) appendReplyToThreadCache(qc, 'ch-1', 'root-1', msg(id, { parentMessageID: 'root-1' }));
+    expect(thread(qc).map((m) => m.id)).toEqual(['root-1', '01B', '01C', '01D']);
   });
 
   it('threads append at the end and swap the pending reply the same way', () => {
@@ -225,5 +257,199 @@ describe('usePendingMessageActions', () => {
     placeSentMessage(qc, failed);
     act(() => result.current.discard(failed));
     expect(tail(qc).items.map((m) => m.id)).toEqual(['01A']);
+  });
+});
+
+// The server's answer to one request, given when the test says so.
+function answerLater() {
+  let resolve!: (value?: unknown) => void;
+  let reject!: (reason: Error) => void;
+  vi.mocked(apiFetch).mockImplementationOnce(() => new Promise((res, rej) => { resolve = res as typeof resolve; reject = rej; }));
+  return { resolve: (v?: unknown) => act(async () => resolve(v)), fail: () => act(async () => reject(new Error('offline'))) };
+}
+
+describe('deleting shows at once', () => {
+  const original = msg('01A', { reactions: { a: ['u-2'] } });
+
+  it('and stays when the server agrees', async () => {
+    const qc = new QueryClient();
+    seed(qc, [original]);
+    const { result } = renderHook(() => useDeleteMessage(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate({ channelId: 'ch-1', messageId: '01A' }));
+    expect(tail(qc).items[0]).toMatchObject({ deleted: true, body: '' });
+    await answer.resolve();
+    expect(tail(qc).items[0]).toMatchObject({ deleted: true, body: '' });
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('and comes back, with a notice, when the server refuses', async () => {
+    const qc = new QueryClient();
+    seed(qc, [original]);
+    const { result } = renderHook(() => useDeleteMessage(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate({ channelId: 'ch-1', messageId: '01A' }));
+    await answer.fail();
+    expect(tail(qc).items[0]).toEqual(original);
+    expect(showToast).toHaveBeenCalledWith('Could not delete the message. Please try again.');
+  });
+
+  it('a reply only its thread shows comes back too, and one nothing shows is left', async () => {
+    const qc = new QueryClient();
+    seed(qc);
+    const reply = msg('r-1', { parentMessageID: 'root-1' });
+    qc.setQueryData<Message[]>(threadKey, [msg('root-1'), reply]);
+    const { result } = renderHook(() => useDeleteMessage(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate({ channelId: 'ch-1', messageId: 'r-1', parentMessageID: 'root-1' }));
+    expect(thread(qc)[1].deleted).toBe(true);
+    await answer.fail();
+    expect(thread(qc)[1]).toEqual(reply);
+
+    vi.mocked(apiFetch).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => result.current.mutate({ channelId: 'ch-1', messageId: 'unknown' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(2));
+  });
+
+  it('nothing to bring back when the chat left memory meanwhile', async () => {
+    const qc = new QueryClient();
+    seed(qc, [original]);
+    const { result } = renderHook(() => useDeleteMessage(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate({ channelId: 'ch-1', messageId: '01A' }));
+    qc.removeQueries({ queryKey: queryKeys.channelMessagesAll('ch-1') });
+    await answer.fail();
+    expect(qc.getQueryData(tailKey)).toBeUndefined();
+  });
+});
+
+describe('reacting shows at once', () => {
+  const vars = { channelId: 'ch-1', messageId: '01A', emoji: 'a', userID: 'u-1' };
+  const reactions = (qc: QueryClient) => tail(qc).items[0].reactions;
+
+  it('holds over an event that does not have it yet, then takes the answer', async () => {
+    const qc = new QueryClient();
+    seed(qc);
+    const { result } = renderHook(() => useToggleReaction(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate(vars));
+    expect(reactions(qc)).toEqual({ a: ['u-1'] });
+    act(() => updateMessageInCache(qc, 'ch-1', msg('01A', { reactions: { b: ['u-2'] } })));
+    expect(reactions(qc)).toEqual({ a: ['u-1'], b: ['u-2'] });
+    await answer.resolve(msg('01A', { reactions: { a: ['u-1', 'u-3'] } }));
+    expect(reactions(qc)).toEqual({ a: ['u-1', 'u-3'] });
+  });
+
+  it('is undone, with a notice, when it could not be saved', async () => {
+    const qc = new QueryClient();
+    seed(qc, [msg('01A', { reactions: { a: ['u-1'] } })]);
+    const { result } = renderHook(() => useToggleReaction(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate(vars));
+    expect(reactions(qc)).toEqual({});
+    await answer.fail();
+    expect(reactions(qc)).toEqual({ a: ['u-1'] });
+    expect(showToast).toHaveBeenCalledWith('Could not save your reaction. Please try again.');
+  });
+
+  it('a second click decides, not the first one failing late', async () => {
+    const qc = new QueryClient();
+    seed(qc);
+    const { result } = renderHook(() => useToggleReaction(), { wrapper: wrapperFor(qc) });
+    const first = answerLater();
+    await act(async () => result.current.mutate(vars));
+    const second = answerLater();
+    await act(async () => result.current.mutate(vars));
+    expect(reactions(qc)).toEqual({});
+    await first.fail();
+    expect(reactions(qc)).toEqual({});
+    await second.resolve(msg('01A', { reactions: {} }));
+    expect(reactions(qc)).toEqual({});
+  });
+
+  it('waits for the answer when it is not known who reacts', async () => {
+    const qc = new QueryClient();
+    seed(qc);
+    const { result } = renderHook(() => useToggleReaction(), { wrapper: wrapperFor(qc) });
+    const answer = answerLater();
+    await act(async () => result.current.mutate({ ...vars, userID: undefined }));
+    expect(reactions(qc)).toBeUndefined();
+    await answer.fail();
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('catching up after a reconnect', () => {
+  it('asks for the open chats and the ten used last, and drops the older ones', async () => {
+    const qc = new QueryClient();
+    const chat = (id: string) => queryKeys.channelMessages(id, null);
+    for (let i = 0; i < 13; i++) {
+      qc.setQueryData(
+        chat(`ch-${i}`),
+        { pages: [{ items: [msg('01A')], hasMoreOlder: false, hasMoreNewer: false, newestID: '01A' }], pageParams: [] },
+        { updatedAt: 1000 + i },
+      );
+    }
+    // The one used longest ago is on screen.
+    const stop = new QueryObserver(qc, { queryKey: chat('ch-0'), enabled: false }).subscribe(() => {});
+    vi.mocked(apiFetch).mockResolvedValue({ items: [], hasMoreOlder: false, hasMoreNewer: false });
+    await resyncMessageCache(qc);
+    const asked = vi.mocked(apiFetch).mock.calls.map(([url]) => /channels\/(ch-\d+)/.exec(String(url))![1]);
+    expect(asked).toEqual(['ch-0', ...Array.from({ length: 10 }, (_, i) => `ch-${12 - i}`)]);
+    expect(qc.getQueryData(chat('ch-1'))).toBeUndefined();
+    expect(qc.getQueryData(chat('ch-2'))).toBeUndefined();
+    expect(qc.getQueryData(chat('ch-0'))).toBeDefined();
+    stop();
+  });
+});
+
+describe('catching up after a reconnect on a phone', () => {
+  it('asks for five of the chats used last', async () => {
+    vi.stubGlobal('innerWidth', 390);
+    const qc = new QueryClient();
+    for (let i = 0; i < 8; i++) {
+      qc.setQueryData(
+        queryKeys.channelMessages(`ch-${i}`, null),
+        { pages: [{ items: [msg('01A')], hasMoreOlder: false, hasMoreNewer: false, newestID: '01A' }], pageParams: [] },
+        { updatedAt: 1000 + i },
+      );
+    }
+    vi.mocked(apiFetch).mockResolvedValue({ items: [], hasMoreOlder: false, hasMoreNewer: false });
+    await resyncMessageCache(qc);
+    vi.unstubAllGlobals();
+    expect(apiFetch).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('in a conversation, with another of its lists still loading', () => {
+  it('deletes and reactions show at once, and are undone when refused', async () => {
+    const qc = new QueryClient();
+    const key = queryKeys.conversationMessages('dm-1', null);
+    const original = msg('01A', { parentID: 'dm-1' });
+    void qc.prefetchQuery({ queryKey: queryKeys.conversationMessages('dm-1', 'anchor'), queryFn: () => new Promise(() => {}) });
+    qc.setQueryData(key, { pages: [{ items: [original], hasMoreOlder: false, hasMoreNewer: false }], pageParams: [] });
+    const shown = () => qc.getQueryData<InfiniteData<MessageWindow>>(key)!.pages[0].items[0];
+    const { result } = renderHook(() => ({ del: useDeleteMessage(), react: useToggleReaction() }), { wrapper: wrapperFor(qc) });
+    const vars = { conversationId: 'dm-1', messageId: '01A' };
+
+    let answer = answerLater();
+    await act(async () => result.current.react.mutate({ ...vars, emoji: 'a', userID: 'u-1' }));
+    expect(shown().reactions).toEqual({ a: ['u-1'] });
+    await answer.fail();
+    expect(shown().reactions).toEqual({});
+    answer = answerLater();
+    await act(async () => result.current.react.mutate({ ...vars, emoji: 'a', userID: 'u-1' }));
+    await answer.resolve(original);
+    expect(shown()).toEqual(original);
+
+    answer = answerLater();
+    await act(async () => result.current.del.mutate(vars));
+    expect(shown().deleted).toBe(true);
+    await answer.fail();
+    expect(shown()).toEqual(original);
+    answer = answerLater();
+    await act(async () => result.current.del.mutate(vars));
+    await answer.resolve();
+    expect(shown().deleted).toBe(true);
   });
 });

@@ -108,6 +108,15 @@ describe('MessageItem', () => {
     expect(screen.getByText('Hello world')).toBeInTheDocument();
   });
 
+  // One unreadable date must not take the whole chat down.
+  it.each([true, false])('renders a message whose date cannot be read (first of its group: %s)', (firstInGroup) => {
+    renderWithProviders(
+      <MessageItem message={makeMessage({ createdAt: 'soon' })} authorName="Alice" isOwn={false} firstInGroup={firstInGroup} />,
+    );
+    expect(screen.getByText('Hello world')).toBeInTheDocument();
+    expect(screen.queryByText(/invalid/i)).not.toBeInTheDocument();
+  });
+
   it('renders attachment-only messages on mobile', () => {
     setMobileMatch(true);
     useAttachmentsBatchMock.mockReturnValue({
@@ -430,9 +439,11 @@ describe('MessageItem', () => {
     await user.click(screen.getByRole('listitem'));
     expect(mockReactMutate).toHaveBeenCalledWith({
       messageId: 'msg-1',
+      parentMessageID: undefined,
       emoji: '👍',
       channelId: 'channel-1',
       conversationId: undefined,
+      userID: 'user-1',
     });
   });
 
@@ -458,9 +469,11 @@ describe('MessageItem', () => {
     await user.click(within(screen.getByRole('dialog', { name: /Emoji picker/i })).getByLabelText('React with :tada:'));
     expect(mockReactMutate).toHaveBeenCalledWith({
       messageId: 'msg-1',
+      parentMessageID: undefined,
       emoji: ':tada:',
       channelId: 'channel-1',
       conversationId: undefined,
+      userID: 'user-1',
     });
   });
 
@@ -857,9 +870,11 @@ describe('MessageItem', () => {
 
     expect(mockReactMutate).toHaveBeenCalledWith({
       messageId: 'msg-1',
+      parentMessageID: undefined,
       emoji: ':tada:',
       channelId: 'channel-1',
       conversationId: undefined,
+      userID: 'user-1',
     });
     expect(screen.queryByTestId('mobile-message-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('popover-portal')).not.toBeInTheDocument();
