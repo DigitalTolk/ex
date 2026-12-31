@@ -66,7 +66,9 @@ function play(audio: HTMLAudioElement): void {
   setState({ playing: true });
   // Refused by the browser, or stopped before it began. A file that can't be
   // played reports through onerror.
-  audio.play().catch(() => setState({ playing: !audio.paused }));
+  audio.play().catch(() => {
+    if (audio === element) setState({ playing: !audio.paused });
+  });
 }
 
 function load(id: string, source: string, at: number): HTMLAudioElement {
@@ -116,9 +118,14 @@ export function stopAudio(id: string): void {
   setState(IDLE);
 }
 
-// For the test setup: the player is module state, and would play on.
+// For the test setup: the player is module state, and would play on. Its last
+// events come later, and would count against the next test's file.
 export function resetAudioPlayerForTests(): void {
   pauseAudio();
+  if (element) {
+    element.onplaying = element.onpause = element.ontimeupdate = element.ondurationchange = null;
+    element.onloadedmetadata = element.onended = element.onerror = null;
+  }
   element = null;
   url = '';
   startAt = 0;

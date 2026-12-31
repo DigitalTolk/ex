@@ -154,4 +154,20 @@ describe('audio player', () => {
     expect(state()).toMatchObject({ id: null, playing: false });
     expect(audio().paused).toBe(true);
   });
+
+  it('hears nothing more from a player the test reset dropped', async () => {
+    toggleAudio('a', '/a.mp3');
+    const dropped = audio();
+    dropped.refuses = true;
+    pauseAudio();
+    toggleAudio('a', '/a.mp3');
+    resetAudioPlayerForTests();
+    toggleAudio('b', '/b.mp3');
+    // Its file is gone by now, and so is its refusal to play.
+    dropped.onerror?.();
+    dropped.onpause?.();
+    await Promise.resolve();
+    expect(state()).toMatchObject({ id: 'b', playing: true });
+    expect(state().failed.size).toBe(0);
+  });
 });

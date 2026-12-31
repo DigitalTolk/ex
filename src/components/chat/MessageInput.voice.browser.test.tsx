@@ -7,8 +7,8 @@ import { MessageInput } from './MessageInput';
 import { fakeMicrophone } from '@/test/audio-fixture';
 import { MAX_MESSAGE_BODY_CHARS } from '@/lib/limits';
 
-// Voice notes in the message box, recorded by the browser's own recorder from
-// a microphone that hears a tone.
+// Voice notes in the message box, recorded by the browser's own recorder
+// (test/media-recorder where it has none) from a microphone that hears a tone.
 
 const upload = vi.hoisted(() => vi.fn());
 const apiFetch = vi.hoisted(() => vi.fn());
