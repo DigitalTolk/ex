@@ -69,4 +69,10 @@ describe('tailRows', () => {
     expect(count({ messageAttachments: [{ title: 'One' }, { title: 'Two' }] })).toBe(4);
     expect(count({ system: true })).toBe(19);
   });
+
+  it('takes fewer when messages have several lines, not counting those that draw nothing', () => {
+    expect(count({ body: 'one\ntwo\nthree\nfour\nfive' })).toBe(5);
+    expect(count({ body: 'one\n\n---\n' })).toBe(18);
+    expect(count({ body: '' })).toBe(18);
+  });
 });

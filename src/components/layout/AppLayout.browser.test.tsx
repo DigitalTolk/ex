@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { AppLayout } from './AppLayout';
 import { Header } from './Header';
@@ -112,11 +113,13 @@ const channel = {
 
 function LayoutHarness({ children }: { children: ReactNode }) {
   return (
-    <MemoryRouter initialEntries={['/threads']}>
-      <div style={{ height: 500 }}>
-        <AppLayout>{children}</AppLayout>
-      </div>
-    </MemoryRouter>
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/threads']}>
+        <div style={{ height: 500 }}>
+          <AppLayout>{children}</AppLayout>
+        </div>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 

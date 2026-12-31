@@ -64,7 +64,7 @@ export function buildMessageListRows(allMessages: Message[], unreadBeforeID?: st
 }
 
 // tailRows is the newest rows that are sure to fill `height`: it counts each
-// row at the least it can measure (a one-line message, a card with only a
+// row at the least it can measure (lines that don't wrap, a card with only a
 // title), so it may take a few too many, never too few.
 export function tailRows(rows: MessageListRow[], height: number): MessageListRow[] {
   let start = rows.length;
@@ -78,9 +78,11 @@ export function tailRows(rows: MessageListRow[], height: number): MessageListRow
 function leastHeight(row: MessageListRow): number {
   if (row.kind === 'unread') return 0;
   if (row.kind === 'day') return 32;
-  const { attachmentIDs, messageAttachments: cards, system } = row.message;
+  const { attachmentIDs, body, messageAttachments: cards, system } = row.message;
   if (system) return 24;
-  return (row.firstInGroup ? 44 : 24) + (attachmentIDs?.length ? 56 : 0) + (cards?.length ?? 0) * 56;
+  // Blank lines, code fences and table rules draw no line of text.
+  const lines = body.split('\n').filter((line) => /[\p{L}\p{N}]/u.test(line)).length;
+  return (row.firstInGroup ? 44 : 24) + Math.max(0, lines - 1) * 20 + (attachmentIDs?.length ? 56 : 0) + (cards?.length ?? 0) * 56;
 }
 
 // Compute the next Virtuoso state after `rows` updates. Models
