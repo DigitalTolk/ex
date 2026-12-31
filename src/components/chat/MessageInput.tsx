@@ -238,8 +238,11 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
       else postMessage({ parentID: typingParentID, parentType: typingParentType, parentMessageID: typingThreadRootID }, value).catch(lost);
     },
   });
-  const recordsVoice = variant === 'composer' && !isEditingMode && canRecordVoice();
-  const voiceOpen = voice.phase !== 'idle';
+  // A note that failed to upload waits above the text, which can be written
+  // and sent meanwhile. No new one until it is gone: it would take its place.
+  const voiceFailed = voice.phase === 'failed';
+  const voiceOpen = voice.phase !== 'idle' && !voiceFailed;
+  const recordsVoice = variant === 'composer' && !isEditingMode && !voiceFailed && canRecordVoice();
   const micInSendPlace = recordsVoice && isMobile && body.trim() === '' && drafts.length === 0;
 
   // ArrowUp in an empty composer asks the surrounding list to put the
@@ -434,6 +437,7 @@ export const MessageInput = forwardRef<MessageInputHandle, MessageInputProps>(fu
             </div>
           </div>
         )}
+        {voiceFailed && <div className="border-b p-1">{recorderBar}</div>}
         {drafts.length > 0 && (
           <div className="flex flex-wrap gap-1.5 border-b p-2" aria-label="Draft attachments">
             {drafts.map((d) => (
