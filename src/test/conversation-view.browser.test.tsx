@@ -1014,7 +1014,7 @@ describe('mobile inline editing (conversation composer)', () => {
     await expect.element(screen.getByRole('button', { name: 'Save' })).toBeVisible();
     await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await screen.getByRole('button', { name: 'Cancel' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
   });
 
   it('saves an edited own message via the mobile composer (changed body → PATCH)', async () => {
@@ -1036,7 +1036,7 @@ describe('mobile inline editing (conversation composer)', () => {
       expect(fetchCalls().some((u) => u.startsWith('PATCH') && u.includes(`/conversations/${DM_ID}/messages/own-2`))).toBe(true);
     }, { timeout: 15000 });
     // onSuccess closes the editor.
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
   });
 
   it('closes the mobile editor without a PATCH when nothing changed (incl. attachment list)', async () => {
@@ -1059,7 +1059,7 @@ describe('mobile inline editing (conversation composer)', () => {
       expect(document.body.textContent ?? '').toContain('same.png');
     }, { timeout: 15000 });
     await screen.getByRole('button', { name: 'Save' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
     expect(fetchCalls().some((u) => u.startsWith('PATCH') && u.includes('/messages/own-same'))).toBe(false);
   });
 

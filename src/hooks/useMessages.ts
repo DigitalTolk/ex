@@ -173,6 +173,20 @@ export function newClientNonce(): string {
   return `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// postMessage sends to a chat (or a thread in it) by its ID, for a send that
+// outlives its composer: useSendMessage always posts to the chat on screen.
+// The message shows when its message.new event arrives.
+export function postMessage(
+  to: { parentID: string; parentType: ChatKind; parentMessageID?: string },
+  message: { body: string; attachmentIDs: string[] },
+): Promise<Message> {
+  const path = parentPath(to.parentType === 'channel' ? { channelId: to.parentID } : { conversationId: to.parentID });
+  return apiFetch<Message>(`/api/v1/${path}/messages`, {
+    method: 'POST',
+    body: JSON.stringify({ ...message, parentMessageID: to.parentMessageID ?? '' }),
+  });
+}
+
 export function pendingMessageID(nonce: string): string {
   return `pending-${nonce}`;
 }

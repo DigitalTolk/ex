@@ -42,5 +42,5 @@ var DefaultAllowedExtensions = []string{
 	"txt", "md", "csv", "log",
 	"zip", "tar", "gz",
 	"mp4", "mov", "webm",
-	"mp3", "wav", "ogg",
+	"mp3", "m4a", "wav", "ogg",
 }

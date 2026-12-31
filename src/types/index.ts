@@ -86,6 +86,13 @@ export interface Channel {
   updatedAt?: string;
 }
 
+// VoiceNote is what a voice note shows before its audio is loaded: how long
+// it is and its loudness over time, evenly spaced, 0 to 100.
+export interface VoiceNote {
+  durationMs: number;
+  waveform: number[];
+}
+
 // ThumbSize is a picture's intrinsic size in pixels.
 export interface ThumbSize {
   width: number;
@@ -474,6 +481,8 @@ export interface Attachment {
   // before image decode.
   width?: number;
   height?: number;
+  // Set on a voice note, recorded in the message box.
+  voice?: VoiceNote;
   createdBy: string;
   createdAt: string;
 }

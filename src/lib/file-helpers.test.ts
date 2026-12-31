@@ -16,6 +16,7 @@ import {
   isHeifAttachment,
   isShownAsImage,
   isPdfAttachment,
+  isAudioAttachment,
   isVideoAttachment,
   iconForAttachment,
   uploadContentType,
@@ -97,6 +98,23 @@ describe('uploadContentType', () => {
     ['notes', '', 'application/octet-stream'],
   ])('%s (%s) → %s', (name, type, expected) => {
     expect(uploadContentType(new globalThis.File(['x'], name, { type }))).toBe(expected);
+  });
+});
+
+describe('isAudioAttachment', () => {
+  it.each([
+    ['audio/mpeg', 'song.mp3', true],
+    ['audio/webm', 'Voice note.webm', true],
+    ['application/octet-stream', 'call.M4A', true],
+    ['video/webm', 'clip.webm', false],
+    ['text/plain', 'mp3.txt', false],
+  ])('%s %s → %s', (type, name, expected) => {
+    expect(isAudioAttachment(type, name)).toBe(expected);
+  });
+
+  it('goes by the type alone without a name', () => {
+    expect(isAudioAttachment('audio/ogg')).toBe(true);
+    expect(isAudioAttachment('')).toBe(false);
   });
 });
 

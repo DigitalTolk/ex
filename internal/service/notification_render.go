@@ -160,7 +160,7 @@ func bodyFor(parentType, parentName, authorName, body string) string {
 // prefers the message body, but for an attachments-only message (e.g. an
 // incoming webhook posting a rich attachment with no text) it falls back
 // to the first attachment's fallback summary — the field Mattermost
-// defines for exactly this purpose.
+// defines for exactly this purpose. A voice note says what it is.
 func notificationBody(msg *model.Message) string {
 	if msg.Body != "" {
 		return msg.Body
@@ -169,6 +169,9 @@ func notificationBody(msg *model.Message) string {
 		if s := attachmentSummary(a); s != "" {
 			return s
 		}
+	}
+	if msg.VoiceNote {
+		return "Voice note"
 	}
 	return ""
 }

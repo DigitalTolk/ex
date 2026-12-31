@@ -219,6 +219,14 @@ describe('uploadAttachment', () => {
     globalThis.XMLHttpRequest = realXHR;
   });
 
+  it("sends a voice note's length and waveform along", async () => {
+    routeUpload({ id: 'v-1', alreadyExists: true, filename: 'Voice note.m4a', contentType: 'audio/mp4', size: 3 });
+    const voice = { durationMs: 1200, waveform: [0, 100] };
+    await uploadAttachment(new File(['abc'], 'Voice note.m4a', { type: 'audio/mp4' }), { voice });
+    const body = JSON.parse((apiFetchMock.mock.calls[0][1] as { body: string }).body);
+    expect(body).toMatchObject({ contentType: 'audio/mp4', voice });
+  });
+
   it('short-circuits when the server already has the content (alreadyExists)', async () => {
     apiFetchMock
       .mockResolvedValueOnce({ id: 'a-1', key: 'attachments/a-1', multipartUploadId: '', alreadyExists: true, filename: 'pixel.png', contentType: 'image/png', size: 70, width: 1, height: 1 })

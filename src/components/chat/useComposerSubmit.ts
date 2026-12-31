@@ -55,13 +55,13 @@ export function useComposerSubmit({
   const attachmentsOverLimit = drafts.length > MAX_ATTACHMENTS_PER_MESSAGE;
 
   const sendable = useCallback(
-    (text: string) =>
-      (text.trim() !== '' || drafts.length > 0) &&
+    (text: string, files: DraftAttachment[] = drafts) =>
+      (text.trim() !== '' || files.length > 0) &&
       !disabled &&
       !isUploading &&
-      countCodepoints(composerValue(text, drafts).body) <= MAX_MESSAGE_BODY_CHARS &&
-      !attachmentsOverLimit,
-    [drafts, disabled, isUploading, attachmentsOverLimit],
+      countCodepoints(composerValue(text, files).body) <= MAX_MESSAGE_BODY_CHARS &&
+      files.length <= MAX_ATTACHMENTS_PER_MESSAGE,
+    [drafts, disabled, isUploading],
   );
   const canSend = sendable(body);
   // What the editor holds now, for sending. `body` is the last render's copy:
@@ -83,22 +83,28 @@ export function useComposerSubmit({
     queueMicrotask(() => editorRef.current?.focus());
   }, [clearDraft, isMobile, submitLabel, collapseMobileComposer, editorRef]);
 
-  const handleSend = useCallback(() => {
+  // submit sends the text with `files`; false when it may not go.
+  const submit = useCallback((files: DraftAttachment[]): boolean => {
     const text = currentBody();
-    if (!sendable(text)) return;
+    if (!sendable(text, files)) return false;
     const trimmed = text.trim();
-    const command = submitCommand(trimmed, drafts.length > 0);
-    if (command === 'busy') return;
-    const sent = command === 'not-a-command' ? onSend(composerValue(normalizeEmojiInBody(trimmed), drafts)) : undefined;
-    if (variant === 'inline') return; // parent unmounts the inline edit
+    const command = submitCommand(trimmed, files.length > 0);
+    if (command === 'busy') return false;
+    const sent = command === 'not-a-command' ? onSend(composerValue(normalizeEmojiInBody(trimmed), files)) : undefined;
+    if (variant === 'inline') return true; // parent unmounts the inline edit
     // A save empties the composer once it has landed; a failed one keeps the
     // text and files to try again (the caller says what went wrong).
     if (sent instanceof Promise) {
       sent.then(clearAfterSubmit, () => {});
-      return;
+      return true;
     }
     clearAfterSubmit();
-  }, [sendable, currentBody, drafts, onSend, variant, submitCommand, clearAfterSubmit]);
+    return true;
+  }, [sendable, currentBody, onSend, variant, submitCommand, clearAfterSubmit]);
+
+  const handleSend = useCallback(() => void submit(drafts), [submit, drafts]);
+  // sendWith sends the message with one more file, just uploaded.
+  const sendWith = useCallback((file: DraftAttachment) => submit([...drafts, file]), [submit, drafts]);
 
   // handleSchedule sends the composed message later. The composer clears only
   // once it's scheduled, so a failure keeps the text.
@@ -110,5 +116,5 @@ export function useComposerSubmit({
     clearAfterSubmit();
   }, [sendable, currentBody, onSchedule, drafts, clearAfterSubmit]);
 
-  return { canSend, bodyCodepoints, bodyOverLimit, attachmentsOverLimit, handleSend, handleSchedule };
+  return { canSend, bodyCodepoints, bodyOverLimit, attachmentsOverLimit, handleSend, sendWith, handleSchedule };
 }

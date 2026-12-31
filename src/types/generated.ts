@@ -1102,8 +1102,23 @@ export interface Attachment {
    */
   width?: number /* int */;
   height?: number /* int */;
+  /**
+   * Voice is set on a voice note, recorded in the message box.
+   */
+  voice?: VoiceNote;
   createdBy: string;
   createdAt: string /* RFC3339 */;
+}
+/**
+ * VoiceNote is what a voice note shows before any of its audio is loaded,
+ * measured by the recording client.
+ */
+export interface VoiceNote {
+  durationMs: number /* int */;
+  /**
+   * Waveform is the loudness over the note, evenly spaced, 0 to 100.
+   */
+  waveform: number /* int */[];
 }
 
 //////////

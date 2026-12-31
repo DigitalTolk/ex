@@ -575,9 +575,9 @@ func (s *MessageService) attachRendered(ctx context.Context, msgs ...*model.Mess
 
 // stampThumbSizes gives every message with exactly one attachment that
 // shows as a large thumbnail (an image or a video with a thumbnail, and its
-// size known) that size, with one batched read for the whole batch. Best
-// effort: a failed read leaves the sizes off, and the client falls back to
-// its plain placeholder.
+// size known) that size, and marks a lone voice note, with one batched read
+// for the whole batch. Best effort: a failed read leaves them off, and the
+// client falls back to its plain placeholder.
 func (s *MessageService) stampThumbSizes(ctx context.Context, msgs []*model.Message) {
 	if s.attachments == nil {
 		return
@@ -599,9 +599,11 @@ func (s *MessageService) stampThumbSizes(ctx context.Context, msgs []*model.Mess
 		if m == nil || m.Deleted || len(m.AttachmentIDs) != 1 {
 			continue
 		}
-		if a := atts[m.AttachmentIDs[0]]; showsAsThumbnail(a) {
+		a := atts[m.AttachmentIDs[0]]
+		if showsAsThumbnail(a) {
 			m.ThumbSize = &model.ThumbSize{Width: a.Width, Height: a.Height}
 		}
+		m.VoiceNote = a != nil && a.Voice != nil
 	}
 }
 

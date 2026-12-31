@@ -3,6 +3,7 @@ import { useAttachmentsBatch } from '@/hooks/useAttachments';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import type { Message } from '@/types';
 import type { DraftAttachment } from '@/components/chat/AttachmentChip';
+import { draftAttachmentsOf } from '@/lib/draft-attachments';
 
 // The mobile edit-composer's attachment plumbing, shared by ChannelView and
 // ConversationView (it was a character-for-character duplicated block — the
@@ -31,22 +32,7 @@ export function useEditingMessage(
       : undefined,
   );
   const editDraftAttachments = useMemo<DraftAttachment[]>(
-    () =>
-      editAttachmentIDs
-        .map((id): DraftAttachment | null => {
-          const att = editAttachmentMap.get(id);
-          if (!att) return null;
-          return {
-            id: att.id,
-            filename: att.filename,
-            contentType: att.contentType,
-            size: att.size,
-            progress: 1,
-            ...(att.url ? { url: att.url } : {}),
-            ...(att.squareThumbnailURL ? { squareThumbnailURL: att.squareThumbnailURL } : {}),
-          };
-        })
-        .filter((att): att is DraftAttachment => att !== null),
+    () => draftAttachmentsOf(editAttachmentIDs, editAttachmentMap),
     [editAttachmentIDs, editAttachmentMap],
   );
   // Don't open the edit composer until the chips resolved — saving with an

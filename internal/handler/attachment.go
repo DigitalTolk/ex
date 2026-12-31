@@ -38,12 +38,13 @@ func (h *AttachmentHandler) CreateUploadURL(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body struct {
-		Filename    string `json:"filename"`
-		ContentType string `json:"contentType"`
-		Size        int64  `json:"size"`
-		SHA256      string `json:"sha256"`
-		Width       int    `json:"width"`
-		Height      int    `json:"height"`
+		Filename    string           `json:"filename"`
+		ContentType string           `json:"contentType"`
+		Size        int64            `json:"size"`
+		SHA256      string           `json:"sha256"`
+		Width       int              `json:"width"`
+		Height      int              `json:"height"`
+		Voice       *model.VoiceNote `json:"voice"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", err.Error())
@@ -57,6 +58,7 @@ func (h *AttachmentHandler) CreateUploadURL(w http.ResponseWriter, r *http.Reque
 		Size:        body.Size,
 		Width:       body.Width,
 		Height:      body.Height,
+		Voice:       body.Voice,
 	})
 	if err != nil {
 		writeServiceError(w, r, err)

@@ -3,6 +3,7 @@ import {
   Send,
   Paperclip,
   Camera,
+  Mic,
   Bold,
   Italic,
   Strikethrough,
@@ -46,6 +47,10 @@ interface ComposerToolbarProps {
   onAttach: () => void;
   // Opens the camera to take a photo for the message (touch devices).
   onTakePhoto?: () => void;
+  // Records a voice note; absent where the browser can't.
+  onRecordVoice?: () => void;
+  // Phone, nothing written yet: Send's place holds the microphone.
+  micInSendPlace?: boolean;
   onSend: () => void;
   // Present when the message can be sent later instead.
   onSchedule?: (sendAt: Date) => Promise<void>;
@@ -72,6 +77,8 @@ export const ComposerToolbar = memo(function ComposerToolbar({
   onPickerOpenChange,
   onAttach,
   onTakePhoto,
+  onRecordVoice,
+  micInSendPlace,
   onSend,
   onSchedule,
   onCancel,
@@ -204,6 +211,17 @@ export const ComposerToolbar = memo(function ComposerToolbar({
           <Paperclip className="h-3.5 w-3.5" />
         </button>
         {cameraButton(hasMore ? 'touch:min-[390px]:flex' : 'touch:min-[360px]:flex')}
+        {onRecordVoice && !isMobile && (
+          <button
+            type="button"
+            onClick={onRecordVoice}
+            title="Record a voice note"
+            aria-label="Record a voice note"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Mic className="h-3.5 w-3.5" />
+          </button>
+        )}
         {hasMore && (
           <button
             type="button"
@@ -230,7 +248,9 @@ export const ComposerToolbar = memo(function ComposerToolbar({
                 {scheduledCount} scheduled
               </Link>
             )}
-            {onSchedule && isMobile ? (
+            {onRecordVoice && micInSendPlace ? (
+              <PhoneMicButton onClick={onRecordVoice} />
+            ) : onSchedule && isMobile ? (
               // Phone: one round Send — tap sends, press and hold for the
               // schedule options (no ⌄ beside it).
               // (No picker-open hook: that drops the keyboard for full-screen
@@ -315,6 +335,21 @@ export const ComposerToolbar = memo(function ComposerToolbar({
     </>
   );
 });
+
+// The phone composer's microphone: in Send's place, Send's size, while there is
+// nothing to send.
+export function PhoneMicButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Record a voice note"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-foreground"
+    >
+      <Mic className="h-4 w-4" />
+    </button>
+  );
+}
 
 // On a phone a button is 36px to tap, but the square behind a pressed or open
 // one is drawn 28px (its padding stays clear), so it doesn't crowd Send.

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
+import { pauseAudio } from '@/stores/audio-player';
 import { ArrowLeft } from 'lucide-react';
 import { requestOpenChannels, takeOpenChannelsRequest, useOpenChannelsRequest } from '@/lib/mobile-nav';
 import { isNativePlatform } from '@/lib/capacitor';
@@ -127,6 +128,11 @@ export function AppLayout({ children }: AppLayoutProps) {
   // Mobile: keep the native keyboard strip matching the focused surface.
   useKeyboardSurfaceColor();
   const [manualChannelsOpen, setManualChannelsOpen] = useState(false);
+  // Sound stops with the page (or the thread) its player was on: nothing else
+  // on screen could stop it.
+  const threadOpen = new URLSearchParams(location.search).get('thread');
+  useEffect(() => pauseAudio, [location.pathname]);
+  useEffect(() => (threadOpen ? pauseAudio : undefined), [threadOpen]);
   const mainRef = useRef<HTMLElement>(null);
   const appHeaderRef = useRef<HTMLDivElement>(null);
   // Going somewhere closes a manually opened drawer — a pick from the

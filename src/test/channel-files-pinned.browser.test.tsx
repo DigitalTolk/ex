@@ -534,9 +534,9 @@ describe('channel → header toggles → files + pinned panels (full route)', ()
     await expect.element(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
 
     // Cancelling restores the normal channel composer (send button reverts
-    // to its default 'Send message' label, no Cancel button).
+    // to its idle state (the microphone in Send's place, no Cancel button).
     await screen.getByRole('button', { name: 'Cancel' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
   });
 
   it('redirects to / when the current user is no longer a channel member', async () => {
@@ -797,7 +797,7 @@ describe('channel → header toggles → files + pinned panels (full route)', ()
     // Save without changing anything → handleEditMessage's `same` arm closes
     // the editor without a PATCH.
     await screen.getByRole('button', { name: 'Save' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
     const patched = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls
       .some((c) => (c[1]?.method ?? 'GET') === 'PATCH' && String(c[0]).includes('/messages/own-same'));
     expect(patched).toBe(false);
@@ -1220,7 +1220,7 @@ describe('channel → header toggles → files + pinned panels (full route)', ()
     // handleEditMessage's per-id identity comparison confirms nothing changed
     // → the editor closes without a PATCH.
     await screen.getByRole('button', { name: 'Save' }).click();
-    await expect.element(screen.getByRole('button', { name: 'Send message' })).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
     const patched = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls
       .some((c) => (c[1]?.method ?? 'GET') === 'PATCH' && String(c[0]).includes('/messages/own-samefile'));
     expect(patched).toBe(false);

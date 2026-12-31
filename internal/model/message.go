@@ -34,6 +34,9 @@ type Message struct {
 	// The client reserves that box while the attachment itself loads, so
 	// the thumbnail doesn't shift the list when it arrives.
 	ThumbSize *ThumbSize `json:"thumbSize,omitempty" dynamodbav:"-"`
+	// VoiceNote marks a message whose one attachment is a voice note, stamped
+	// like ThumbSize: its alert says so, having no text to show.
+	VoiceNote bool       `json:"-" dynamodbav:"-"`
 	Pinned    bool       `json:"pinned,omitempty" dynamodbav:"pinned,omitempty"` // pinned to the parent (channel/conversation)
 	PinnedAt  *time.Time `json:"pinnedAt,omitempty" dynamodbav:"pinnedAt,omitempty"`
 	PinnedBy  string     `json:"pinnedBy,omitempty" dynamodbav:"pinnedBy,omitempty"`

@@ -35,5 +35,6 @@ export async function resetAppStateForTests(): Promise<void> {
     // The parsed seen map caches localStorage, which the setup clears.
     callReset(() => import('@/hooks/useThreads'), 'resetSeenCache'),
     callReset(() => import('@/lib/ws-ticket'), 'dropPrimedWSTicket'),
+    callReset(() => import('@/stores/audio-player'), 'resetAudioPlayerForTests'),
   ]);
 }

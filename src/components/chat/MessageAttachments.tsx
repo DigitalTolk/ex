@@ -2,9 +2,11 @@ import { createElement, useEffect, useMemo } from 'react';
 import { Download, Play } from 'lucide-react';
 import { useAttachmentsBatch } from '@/hooks/useAttachments';
 import { useAttachmentLightbox } from '@/hooks/useAttachmentLightbox';
-import { iconForAttachment, isImageAttachment, isVideoAttachment, scaleToThumbnail } from '@/lib/file-helpers';
+import { iconForAttachment, isAudioAttachment, isImageAttachment, isVideoAttachment, scaleToThumbnail } from '@/lib/file-helpers';
 import { formatBytes } from '@/lib/format';
 import { canPreviewHtml } from '@/lib/html-attachment';
+import { AudioPlayer } from './AudioPlayer';
+import { useCanPlayAudio } from '@/stores/audio-player';
 import { HtmlPreviewButton } from './HtmlPreviewButton';
 import type { Attachment, ThumbSize } from '@/types';
 
@@ -188,12 +190,42 @@ function ThumbnailButton({ att, onOpen, onLoad }: { att: Attachment; onOpen: () 
   );
 }
 
+// AudioRow is AttachmentRow's box with a player in it: a voice note or an
+// audio file, with its download.
+function AudioRow({ att, url }: { att: Attachment; url: string }) {
+  return (
+    <div
+      className="flex h-12 w-64 max-w-full items-center gap-1 rounded-md border bg-background pl-2 pr-1 max-md:w-full"
+      data-testid="message-audio"
+    >
+      <AudioPlayer id={att.id} url={url} filename={att.filename} size={att.size} voice={att.voice} />
+      <DownloadLink att={att} />
+    </div>
+  );
+}
+
+function DownloadLink({ att }: { att: Attachment }) {
+  return (
+    <a
+      href={att.downloadURL ?? att.url}
+      download={att.filename}
+      aria-label={`Download ${att.filename}`}
+      data-testid="message-attachment-download"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+    >
+      <Download className="h-3.5 w-3.5" />
+    </a>
+  );
+}
+
 // AttachmentRow is the compact box used whenever a message has multiple
 // attachments or a non-image attachment. Clicking the box opens the
 // lightbox; the download icon is its own action so users don't have to
 // open then download. HTML files (design mockups) also get a Preview
 // action that renders them in a sandboxed frame — only on that click.
 function AttachmentRow({ att, onOpen }: { att: Attachment; onOpen: () => void }) {
+  const canPlay = useCanPlayAudio(att.url);
+  if (att.url && canPlay && (att.voice || isAudioAttachment(att.contentType, att.filename))) return <AudioRow att={att} url={att.url} />;
   const isVideo = isVideoAttachment(att.contentType, att.filename);
   const isImage = att.squareThumbnailURL && (isVideo || isImageAttachment(att.contentType, att.filename));
   const iconType = iconForAttachment(att.contentType, att.filename);
@@ -247,17 +279,7 @@ function AttachmentRow({ att, onOpen }: { att: Attachment; onOpen: () => void })
           iconClassName="h-3.5 w-3.5"
         />
       )}
-      {att.url && (
-        <a
-          href={att.downloadURL ?? att.url}
-          download={att.filename}
-          aria-label={`Download ${att.filename}`}
-          data-testid="message-attachment-download"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <Download className="h-3.5 w-3.5" />
-        </a>
-      )}
+      {att.url && <DownloadLink att={att} />}
     </div>
   );
 }

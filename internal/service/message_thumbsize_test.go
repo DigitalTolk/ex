@@ -18,6 +18,7 @@ func TestMessageService_StampThumbSizes(t *testing.T) {
 		"vid":     {ID: "vid", ContentType: "video/mp4", ThumbnailS3Key: "t/vid", Width: 1280, Height: 720},
 		"nothumb": {ID: "nothumb", ContentType: "image/png", Width: 10, Height: 10},
 		"nosize":  {ID: "nosize", ContentType: "image/png", ThumbnailS3Key: "t/nosize"},
+		"voice":   {ID: "voice", ContentType: "audio/mp4", Voice: &model.VoiceNote{DurationMs: 900, Waveform: []int{1}}},
 		"pdf":     {ID: "pdf", ContentType: "application/pdf", ThumbnailS3Key: "t/pdf", Width: 600, Height: 800},
 	}}
 	svc.SetAttachmentManager(refs)
@@ -27,6 +28,7 @@ func TestMessageService_StampThumbSizes(t *testing.T) {
 		{ID: "m-nothumb", AttachmentIDs: []string{"nothumb"}},
 		{ID: "m-nosize", AttachmentIDs: []string{"nosize"}},
 		{ID: "m-pdf", AttachmentIDs: []string{"pdf"}},
+		{ID: "m-voice", AttachmentIDs: []string{"voice"}},
 		{ID: "m-gone", AttachmentIDs: []string{"missing"}},
 		{ID: "m-two", AttachmentIDs: []string{"img", "vid"}},
 		{ID: "m-deleted", AttachmentIDs: []string{"img"}, Deleted: true},
@@ -35,14 +37,17 @@ func TestMessageService_StampThumbSizes(t *testing.T) {
 	}
 	svc.attachRendered(context.Background(), msgs...)
 
-	if len(refs.loads) != 1 || len(refs.loads[0]) != 6 {
-		t.Fatalf("loads = %v, want one batch of the six lone attachments", refs.loads)
+	if len(refs.loads) != 1 || len(refs.loads[0]) != 7 {
+		t.Fatalf("loads = %v, want one batch of the seven lone attachments", refs.loads)
 	}
 	want := map[string]*model.ThumbSize{"m-img": {Width: 1182, Height: 324}, "m-vid": {Width: 1280, Height: 720}}
-	for _, m := range msgs[:9] {
+	for _, m := range msgs[:10] {
 		got, w := m.ThumbSize, want[m.ID]
 		if (got == nil) != (w == nil) || (got != nil && *got != *w) {
 			t.Errorf("%s: thumbSize = %+v, want %+v", m.ID, got, w)
+		}
+		if m.VoiceNote != (m.ID == "m-voice") {
+			t.Errorf("%s: voiceNote = %t", m.ID, m.VoiceNote)
 		}
 	}
 }

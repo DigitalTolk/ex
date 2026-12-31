@@ -201,6 +201,8 @@ type CreateUploadParams struct {
 	Size        int64
 	Width       int
 	Height      int
+	// Voice marks a voice note, recorded in the message box.
+	Voice *model.VoiceNote
 }
 
 // CreateUploadURL either returns an existing attachment matching the SHA256
@@ -230,8 +232,13 @@ func (s *AttachmentService) CreateUploadURL(ctx context.Context, p CreateUploadP
 	if s.signer == nil {
 		return nil, errors.New("attachment: storage not configured")
 	}
+	if err := validateVoiceNote(p); err != nil {
+		return nil, err
+	}
 	if s.limits != nil {
-		if !s.limits.AllowsExtension(ctx, p.Filename) {
+		// The allowed list is about files people bring in. A voice note is
+		// made here, in the one or two formats browsers record.
+		if p.Voice == nil && !s.limits.AllowsExtension(ctx, p.Filename) {
 			return nil, apperr.Invalid("attachment: file extension not allowed by workspace settings")
 		}
 		if !s.limits.AllowsSize(ctx, p.Size) {
@@ -261,6 +268,7 @@ func (s *AttachmentService) CreateUploadURL(ctx context.Context, p CreateUploadP
 		S3Key:       "attachments/" + id,
 		Width:       p.Width,
 		Height:      p.Height,
+		Voice:       p.Voice,
 		CreatedBy:   p.UserID,
 		CreatedAt:   time.Now(),
 	}

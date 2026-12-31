@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import type { DraftAttachment } from '@/components/chat/AttachmentChip';
+import { draftAttachmentsOf } from '@/lib/draft-attachments';
 import { ApiError, apiFetch } from '@/lib/api';
 import { queryKeys } from '@/lib/query-keys';
 import { draftsQuery } from '@/lib/chat-queries';
@@ -307,23 +308,5 @@ export function useDeleteDraft() {
 export function useDraftAttachmentChips(attachmentIDs: string[] | undefined): DraftAttachment[] {
   const ids = useMemo(() => attachmentIDs ?? [], [attachmentIDs]);
   const { map } = useAttachmentsBatch(ids);
-  return useMemo(
-    () =>
-      ids
-        .map((id): DraftAttachment | null => {
-          const att = map.get(id);
-          if (!att) return null;
-          return {
-            id: att.id,
-            filename: att.filename,
-            contentType: att.contentType,
-            size: att.size,
-            url: att.url,
-            squareThumbnailURL: att.squareThumbnailURL,
-            progress: 1,
-          };
-        })
-        .filter((att): att is DraftAttachment => att !== null),
-    [ids, map],
-  );
+  return useMemo(() => draftAttachmentsOf(ids, map), [ids, map]);
 }

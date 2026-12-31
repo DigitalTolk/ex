@@ -4,6 +4,7 @@ import { SmilePlus, MoreHorizontal, AlarmClock, Eye, Pin, Zap, type LucideIcon, 
 import { Button } from '@/components/ui/button';
 import { MessageInput, type MessageInputValue } from '@/components/chat/MessageInput';
 import type { DraftAttachment } from '@/components/chat/AttachmentChip';
+import { draftAttachmentsOf } from '@/lib/draft-attachments';
 import { useAttachmentsBatch } from '@/hooks/useAttachments';
 import {
   Tooltip,
@@ -603,20 +604,7 @@ function MessageItemImpl({
       : undefined,
   );
   const initialEditDrafts: DraftAttachment[] = isEditing
-    ? editAttachmentIDs
-        .map((id): DraftAttachment | null => {
-          const attachment = editAttachmentMap.get(id);
-          if (!attachment) return null;
-          return {
-            id: attachment.id,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-            url: attachment.url,
-            squareThumbnailURL: attachment.squareThumbnailURL,
-          };
-        })
-        .filter((draft): draft is DraftAttachment => draft !== null)
+    ? draftAttachmentsOf(editAttachmentIDs, editAttachmentMap)
     : [];
   const editorReady =
     !isEditing || editAttachmentIDs.length === 0 || !editAttachmentsLoading;

@@ -105,7 +105,8 @@ describe('MessageInput browser behavior', () => {
       });
       const toolbar = screen.getByRole('toolbar', { name: 'Formatting' });
       await expect.element(toolbar).toBeVisible();
-      const send = screen.getByLabelText('Send message').element();
+      // Nothing written yet: the microphone has Send's place and shape.
+      const send = screen.getByLabelText('Record a voice note').element();
       const sendRect = send.getBoundingClientRect();
       const sendRadius = Number.parseFloat(getComputedStyle(send).borderTopLeftRadius);
       expect(sendRadius).toBeGreaterThanOrEqual(sendRect.width / 2 - 1);
@@ -466,9 +467,14 @@ describe('MessageInput browser behavior', () => {
     expect(onSend.mock.calls[0][0]).toMatchObject({ body: 'hello world', attachmentIDs: [] });
   });
 
-  it('disables the send button when the composer is empty', async () => {
+  it('sends nothing from an empty composer: Send is off, or the microphone on a phone', async () => {
     const onSend = vi.fn();
     const screen = await renderWithProviders(<MessageInput onSend={onSend} />);
+    if (window.innerWidth <= 767) {
+      await expect.element(screen.getByRole('button', { name: 'Record a voice note' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Send message' }).elements()).toHaveLength(0);
+      return;
+    }
     const send = screen.getByRole('button', { name: 'Send message' }).element() as HTMLButtonElement;
     expect(send.disabled).toBe(true);
   });
