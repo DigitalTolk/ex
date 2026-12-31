@@ -189,6 +189,28 @@ describe('voice notes in the message box', () => {
     expect(upload.mock.calls[2][0]).toBe(upload.mock.calls[0][0]);
   });
 
+  // The failed note took the text's place on a phone: nothing could be
+  // written until it was sent or dropped.
+  it('lets you write and send while a failed note waits, and keeps it', async () => {
+    upload.mockRejectedValueOnce(new Error('offline'));
+    const { screen, onSend } = await composer();
+    await record(screen);
+    await screen.getByRole('button', { name: 'Send voice note' }).click();
+    const again = screen.getByRole('button', { name: 'Try again' });
+    await expect.element(again).toBeVisible();
+    const input = screen.getByLabelText('Message input');
+    await expect.element(input).toBeVisible();
+    // A new recording would replace the one kept.
+    expect(mic(screen).elements()).toHaveLength(0);
+    await input.click();
+    await userEvent.keyboard('On my way');
+    await screen.getByRole('button', { name: 'Send message' }).click();
+    await vi.waitFor(() => expect(onSend).toHaveBeenCalledWith({ body: 'On my way', attachmentIDs: [] }));
+    await again.click();
+    await vi.waitFor(() => expect(onSend).toHaveBeenLastCalledWith({ body: '', attachmentIDs: ['v-1'] }));
+    await expect.element(mic(screen)).toBeVisible();
+  });
+
   it('shows it is sending or adding, and takes one press', async () => {
     let done!: () => void;
     upload.mockImplementation(() => new Promise((resolve) => {

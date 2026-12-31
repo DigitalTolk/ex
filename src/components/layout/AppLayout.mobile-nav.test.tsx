@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppLayout } from './AppLayout';
 import { resetSidebarModeSessionState, setSidebarMode } from '@/stores/sidebar-mode';
 import { requestOpenChannels } from '@/lib/mobile-nav';
+import { queryKeys } from '@/lib/query-keys';
 import { resetMobileBackCloseForTests, useMobileBackClose } from '@/hooks/useMobileBackClose';
 
 vi.mock('./Sidebar', () => ({
@@ -94,6 +95,12 @@ function GoTo({ to }: { to: string }) {
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(queryKeys.userChannels(), [{ channelID: 'ch-2', channelName: 'random', channelType: 'public', role: 1 }]);
+  qc.setQueryData(queryKeys.userConversations(), [
+    { conversationID: 'c-1', type: 'dm', displayName: 'Bob' },
+    { conversationID: 'c-2', type: 'group', displayName: 'Bob, Carol' },
+    { conversationID: 'c-3', type: 'dm', displayName: '' },
+  ]);
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
@@ -188,26 +195,51 @@ describe('AppLayout on a phone', () => {
     expect(main()).toHaveAttribute('data-mobile-channels-open', 'true');
   });
 
-  // The conversation behind the list is still the last one until the picked
-  // one renders: it used to slide in first, for a few frames.
+  // The route renders well after the tap on a slow phone, and until it does
+  // the conversation behind the list is still the last one: the picked chat's
+  // name and message outlines cover it, never an empty (black) screen.
   it.each([
-    ['another chat', '/channel/random', true],
-    ['another DM', '/conversation/c-1', true],
-    ['the chat already open', '/channel/general', false],
-    ['a page', '/threads', false],
-  ])('a pick of %s from over a conversation', (_, to, hidesLast) => {
+    ['another channel', '/channel/random', 'random'],
+    ['another DM', '/conversation/c-1', 'Bob'],
+    ['another group', '/conversation/c-2', 'Bob, Carol'],
+    ['a DM with no name yet', '/conversation/c-3', ''],
+    ['a chat not in the lists', '/channel/unlisted', ''],
+    ['the chat already open', '/channel/general', null],
+    ['a page', '/threads', null],
+  ])('a pick of %s from over a conversation', (_, to, name) => {
     const url = window.location.href;
     try {
       renderAt('/channel/general');
       act(() => requestOpenChannels());
-      expect(main()).not.toHaveAttribute('data-last-chat-hidden');
+      expect(screen.queryByTestId('opening-chat')).not.toBeInTheDocument();
       // The address changes with the pick; the page it opens renders later.
       window.history.replaceState(window.history.state, '', to);
       fireEvent.click(within(list()).getByText('Close sidebar'));
       expect(main()).toHaveAttribute('data-mobile-channels-open', 'false');
-      expect(main().hasAttribute('data-last-chat-hidden')).toBe(hidesLast);
+      const opening = screen.queryByTestId('opening-chat');
+      if (name === null) {
+        expect(opening).not.toBeInTheDocument();
+      } else {
+        expect(main()).toContainElement(opening);
+        expect(within(opening!).getByTestId('opening-chat-name').textContent).toBe(name);
+        expect(opening!.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
+      }
       fireEvent.click(screen.getByText('go /channel/random'));
-      expect(main()).not.toHaveAttribute('data-last-chat-hidden');
+      expect(screen.queryByTestId('opening-chat')).not.toBeInTheDocument();
+    } finally {
+      window.history.replaceState(window.history.state, '', url);
+    }
+  });
+
+  it('Back on a chat still opening brings the list again', () => {
+    const url = window.location.href;
+    try {
+      renderAt('/channel/general');
+      act(() => requestOpenChannels());
+      window.history.replaceState(window.history.state, '', '/channel/random');
+      fireEvent.click(within(list()).getByText('Close sidebar'));
+      fireEvent.click(within(screen.getByTestId('opening-chat')).getByRole('button', { name: 'Back' }));
+      expect(main()).toHaveAttribute('data-mobile-channels-open', 'true');
     } finally {
       window.history.replaceState(window.history.state, '', url);
     }

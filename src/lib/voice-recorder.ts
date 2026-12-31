@@ -1,3 +1,4 @@
+import { isNativePlatform } from '@/lib/capacitor';
 import type { VoiceNote } from '@/types';
 
 // Records a voice note from the microphone, with its waveform measured as it
@@ -26,10 +27,19 @@ function recordingFormat() {
   return FORMATS.find((f) => MediaRecorder.isTypeSupported(f.mimeType));
 }
 
-// Whether this browser can record at all. (A page not served over HTTPS has no
-// mediaDevices.)
+// Ex's own apps can use the microphone only from the version that asks the
+// phone or computer for it, and those versions say so in their user agent.
+// Older Android apps have no Capacitor on this page, only a WebView's "; wv".
+function appLacksMicrophone(): boolean {
+  const ua = navigator.userAgent;
+  const isApp = isNativePlatform() || /; wv\)|\bElectron\//.test(ua);
+  return isApp && !/\bex-mic\b/.test(ua);
+}
+
+// Whether a voice note can be recorded here at all. (A page not served over
+// HTTPS has no mediaDevices.)
 export function canRecordVoice(): boolean {
-  return !!navigator.mediaDevices?.getUserMedia && recordingFormat() !== undefined;
+  return !!navigator.mediaDevices?.getUserMedia && recordingFormat() !== undefined && !appLacksMicrophone();
 }
 
 export interface RecordedNote {

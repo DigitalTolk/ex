@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import { Skeleton } from '@/components/ui/skeleton';
+import { MessageSkeletons } from './MessageSkeletons';
 import { MessageItem } from './MessageItem';
 import { formatDayHeading } from '@/lib/format';
 import { attachScrollHoverPause } from '@/lib/scroll-hover-pause';
@@ -43,8 +43,6 @@ const DEFAULT_MESSAGE_ROW_HEIGHT = 30;
 const PRESS_GROWTH_MS = 500;
 // Longest the first paint may stand in for a list that hasn't painted rows.
 const LIST_PAINT_CAP_MS = 2000;
-// Tailwind's animate-pulse cycle.
-const SKELETON_PULSE_MS = 2000;
 // Overscan: rows kept mounted beyond the viewport, so a fast scroll does not
 // tear down and rebuild each row as it crosses the edge (avatars, GIFs and
 // unfurls flashed even with their bytes in the HTTP cache). About a screen
@@ -114,7 +112,7 @@ const UNREAD_JUMP_MAX_PAGES = 10;
 const UNREAD_SCROLL_ATTEMPTS = 3;
 
 export function MessageList(props: MessageListProps) {
-  if (props.isLoading) return <Skeletons />;
+  if (props.isLoading) return <MessageSkeletons />;
   // Keying the inner Virtuoso wrapper on channel/conversation/anchor
   // forces a fresh mount per session — Virtuoso's internal state
   // (scroll position, item heights, prepend bookkeeping) all reset
@@ -832,30 +830,7 @@ function FirstPaint({
       className="pointer-events-none absolute inset-0 z-10 flex flex-col-reverse overflow-y-auto bg-background"
       data-testid="message-list-first-paint"
     >
-      <div className="flex min-h-full shrink-0 flex-col">{atTail && renderTail ? renderTail() : <Skeletons />}</div>
-    </div>
-  );
-}
-
-// Skeletons pulse in step with any set shown before them (the delay puts each
-// set at the same point of the shared cycle), so handing over from the
-// loading set to the one covering the list never restarts the pulse.
-function Skeletons() {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    ref.current?.style.setProperty('--pulse-delay', `-${Math.round(performance.now() % SKELETON_PULSE_MS)}ms`);
-  }, []);
-  return (
-    <div ref={ref} className="flex-1 p-4 space-y-4 [&_[data-slot=skeleton]]:[animation-delay:var(--pulse-delay)]">
-      {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="flex items-start gap-3">
-          <Skeleton className="h-9 w-9 rounded-full" />
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-4 w-64" />
-          </div>
-        </div>
-      ))}
+      <div className="flex min-h-full shrink-0 flex-col">{atTail && renderTail ? renderTail() : <MessageSkeletons />}</div>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import { useAxisSwipe, type AxisSwipeRelease } from '@/hooks/useAxisSwipe';
 import { useSlide } from '@/hooks/useSlide';
 import { SWIPE_SURFACE_ATTR, shouldCommitSwipe, swipeStartsOn } from '@/lib/swipe';
 import { UpdateBanner } from '@/components/UpdateBanner';
+import { OpeningChat } from '@/components/layout/OpeningChat';
 import { NotificationPermissionBanner } from '@/components/NotificationPermissionBanner';
 import { PendingApprovalsBar } from '@/components/chat/PendingApprovalsBar';
 import { SCROLL_FADE_TOP, trackScrolledOffTop } from '@/lib/scroll-fade';
@@ -117,8 +118,6 @@ const SidebarBody = memo(function SidebarBody({ onClose }: { onClose: () => void
 // The persistent sidebar never closes.
 const keepOpen = () => undefined;
 
-const isChatPath = (path: string) => matchPath('/channel/:id', path) !== null || matchPath('/conversation/:id', path) !== null;
-
 export function AppLayout({ children }: AppLayoutProps) {
   const location = useLocation();
   const isHome = location.pathname === '/';
@@ -143,7 +142,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [drawerLocation, setDrawerLocation] = useState(location.key);
   // A pick from the list on the home screen slides the conversation in at
   // once. Its navigation renders as a transition, the whole new page, and
-  // the slide used to wait for that; now the page renders under the slide.
+  // the slide used to wait for that; now the page renders under the slide,
+  // with OpeningChat over it until it has.
   // The route it goes to takes over from there.
   const [leavingHome, setLeavingHome] = useState(false);
   if (drawerLocation !== location.key) {
@@ -152,7 +152,8 @@ export function AppLayout({ children }: AppLayoutProps) {
     if (leavingHome) setLeavingHome(false);
   }
   const mobileChannelsOpen = isMobile && ((isHome && !leavingHome) || manualChannelsOpen);
-  const inConversation = isChatPath(location.pathname);
+  const inConversation =
+    matchPath('/channel/:id', location.pathname) !== null || matchPath('/conversation/:id', location.pathname) !== null;
 
   const openChannelsWithAnimation = useCallback(() => {
     setManualChannelsOpen(true);
@@ -192,18 +193,6 @@ export function AppLayout({ children }: AppLayoutProps) {
     releaseVelocityRef.current = 0;
     mainSlide.slideTo(mobileChannelsOpen ? window.innerWidth : 0, velocity);
   }, [isMobile, mobileChannelsOpen, mainSlide]);
-  // A row picked from over a conversation slides in the one it opens. Until
-  // that one renders, the last one is still here: hide it, or it is what
-  // slides in first. (The address has already changed; the route has not.)
-  useLayoutEffect(() => {
-    const main = mainRef.current;
-    const next = window.location.pathname;
-    if (!main || !leavingHome || next === location.pathname || !isChatPath(next)) return;
-    main.toggleAttribute('data-last-chat-hidden', true);
-    return () => {
-      main.toggleAttribute('data-last-chat-hidden', false);
-    };
-  }, [leavingHome, location.pathname]);
   // Rotating the phone moves where an open list leaves the conversation —
   // at once, ending any slide still on its way to the old width.
   useEffect(() => {
@@ -507,7 +496,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 even at rest, where it has no transform at all. */}
             <main
               ref={setMainNode}
-              className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background mobile:relative mobile:z-10 mobile:touch-pan-y mobile:will-change-transform mobile:data-last-chat-hidden:*:opacity-0"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background mobile:relative mobile:z-10 mobile:touch-pan-y mobile:will-change-transform"
               data-app-main="true"
               data-channel-dragging={mobileShellActive ? 'true' : 'false'}
               data-mobile-channels-open={mobileChannelsOpen ? 'true' : 'false'}
@@ -515,6 +504,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               {...revealListSwipe}
             >
               {children}
+              {isMobile && leavingHome && <OpeningChat shownPath={location.pathname} />}
             </main>
           </div>
         </div>

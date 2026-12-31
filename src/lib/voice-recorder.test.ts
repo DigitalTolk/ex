@@ -79,6 +79,26 @@ describe('canRecordVoice', () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
     expect(canRecordVoice()).toBe(false);
   });
+
+  const ANDROID_APP = 'Mozilla/5.0 (Linux; Android 14; Phone Build/UP1A; wv) AppleWebKit/537.36 Version/4.0 Chrome/159.0 Mobile Safari/537.36';
+  const MAC_APP = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 ex/0.0.23 Chrome/150.0 Electron/42.0 Safari/537.36';
+  const IPHONE_APP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+  it.each([
+    ['the Android app', ANDROID_APP, false],
+    ['the desktop app', MAC_APP, false],
+    ['the iPhone app', IPHONE_APP, true],
+  ])('in %s, needs a version that says it can', (_, userAgent, native) => {
+    if (native) vi.stubGlobal('Capacitor', { isNativePlatform: () => true });
+    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: userAgent, configurable: true } }));
+    expect(canRecordVoice()).toBe(false);
+    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: `${userAgent} ex-mic` } }));
+    expect(canRecordVoice()).toBe(true);
+  });
+
+  it('needs no such thing in a phone\'s browser', () => {
+    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: ANDROID_APP.replace('; wv', '') } }));
+    expect(canRecordVoice()).toBe(true);
+  });
 });
 
 describe('startVoiceRecording', () => {
