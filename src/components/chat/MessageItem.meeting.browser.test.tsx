@@ -89,7 +89,7 @@ describe('MessageItem: a meeting', () => {
   it('keeps its size whatever it says, and fits the row', async () => {
     const screen = await renderRow({ joinURL: JOIN, invited: 123456 });
     const card = screen.getByTestId('meeting-card').element();
-    expect(card.getBoundingClientRect().height).toBe(80);
+    expect(card.getBoundingClientRect().height).toBe(64);
     expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     const join = screen.getByTestId('meeting-card-join').element().getBoundingClientRect();
     expect(join.right).toBeLessThanOrEqual(card.getBoundingClientRect().right);
